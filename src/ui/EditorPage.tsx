@@ -2,6 +2,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, t
 import { bankReducer, canRedo, canUndo, isDirty, type BankState } from '../model/bank'
 import { dspShare, getEffect, THRU_ID } from '../model/catalog'
 import { deviceBlockFor, diffPatch, effectName, undoChange, type Change } from '../model/changes'
+import { savedView } from '../model/compare'
 import { effectInfo } from '../model/effectInfo'
 import { patchFromDevice } from '../model/fromDevice'
 import {
@@ -27,6 +28,7 @@ import { paramInfo } from '../model/paramInfo'
 import { BankRestoreDialog } from './BankRestoreDialog'
 import { PatchTransferDialog } from './PatchTransferDialog'
 import { categoryVar } from './categoryColor'
+import { COMPARE_SECONDS_MAX, COMPARE_SECONDS_MIN, readComparePrefs, writeComparePrefs, type ComparePrefs } from './comparePrefs'
 import { chainText, changeLine, pad2 } from './changeText'
 import {
   ChainSquares,
@@ -37,7 +39,9 @@ import {
   PendingRestoreDialog,
   SwitchDialog,
 } from './editorParts'
+import { ParamFader } from './ParamFader'
 import { ParamKnob } from './ParamKnob'
+import { paramDisplay } from './paramDisplay'
 import { paramScale } from './paramControl'
 import { TypePicker } from './TypePicker'
 import { usePedalSync } from './usePedalSync'
@@ -69,7 +73,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const [state, dispatch] = useReducer(bankReducer, undefined, initial)
   const [live, setLive] = useState(!!pedal && liveDefault)
-  const sync = usePedalSync(pedal, state, dispatch, live)
+  const [prefs, setPrefsState] = useState(readComparePrefs)
+  /** Comparison in progress on patch `slot`: which side plays, and whether the timer flips it (spec §12, P5). */
+  const [cmp, setCmp] = useState<{ slot: number; side: 'saved' | 'work'; auto: boolean } | null>(null)
   const [picker, setPicker] = useState<Picker>(null)
   const [clip, setClip] = useState<{ block: Block; from: string } | null>(null)
   const [clipBar, setClipBar] = useState(false)
@@ -94,11 +100,20 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const [dropAt, setDropAt] = useState<number | null>(null)
 
   const slot = state.slots[state.current]
-  const patch = slot.working
+  const work = slot.working
+  // ---- compare: the saved version, heard and shown for a moment; the working copy is not touched ----
+  const saved = savedView(work, slot.device, prefs.scope, Math.min(state.selectedBlock, work.blocks.length - 1))
+  /** A timer must not write to the pedal on its own (CLAUDE.md rule 1): no auto mode while Live is on. */
+  const autoBlocked = !!pedal && live
+  const cmpHere = cmp && cmp.slot === state.current && saved && !(cmp.auto && autoBlocked) ? cmp : null
+  const comparing = cmpHere?.side === 'saved'
+  /** What the chain and the panel show: the working copy, or the saved version while comparing. */
+  const patch = comparing && saved ? saved : work
+  const sync = usePedalSync(pedal, state, dispatch, live, comparing ? saved : null)
   const dirty = isDirty(slot)
   const changes = useMemo(() => diffPatch(slot.device, slot.working), [slot.device, slot.working])
   const changeCount = dirty ? Math.max(changes.length, 1) : 0
-  const check = canSave(patch)
+  const check = canSave(work)
   const total = dspTotal(patch)
   const sel = Math.min(state.selectedBlock, patch.blocks.length - 1)
   const block = patch.blocks[sel]
@@ -140,9 +155,37 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
     listRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView?.({ block: 'nearest' })
   }, [state.current])
 
-  // ---- edits ----
+  // A comparison ends by itself when there is nothing left to compare here: another patch,
+  // no unsaved difference in the chosen scope, or Live switched on under the timer.
+  useEffect(() => {
+    if (cmp && !cmpHere) setCmp(null)
+  }, [cmp, cmpHere])
+  const autoRunning = !!cmpHere?.auto
+  useEffect(() => {
+    if (!autoRunning) return
+    const id = setInterval(() => setCmp((c) => (c?.auto ? { ...c, side: c.side === 'saved' ? 'work' : 'saved' } : c)), prefs.seconds * 1000)
+    return () => clearInterval(id)
+  }, [autoRunning, prefs.seconds])
+  const setPrefs = (p: Partial<ComparePrefs>) => {
+    const next = { ...prefs, ...p }
+    setPrefsState(next)
+    writeComparePrefs(next)
+    if (p.mode && p.mode !== prefs.mode) setCmp(null)
+  }
+  const compareOff = () => setCmp(null)
+  const compareOn = (auto = false) => saved && !busy && setCmp({ slot: state.current, side: 'saved', auto })
+  const scopeName = prefs.scope === 'patch' ? 'patch' : 'effect'
+  const compareBlocked = !dirty
+    ? 'Nothing to compare: this patch has no unsaved changes.'
+    : !saved
+      ? 'Nothing to compare: this effect has no saved version that differs. Choose Patch to compare everything.'
+      : prefs.mode === 'auto' && autoBlocked
+        ? 'Auto is off while Live is on: a timer must not send to the pedal on its own. Use Toggle or Hold, or turn Live off.'
+        : null
+
+  // ---- edits (paused while the saved version is on screen: it is not the copy being edited) ----
   const edit = (fn: (p: Patch) => Patch, selectBlock?: number, merge?: string) =>
-    dispatch({ type: 'edit', fn, selectBlock, merge, at: merge ? Date.now() : undefined })
+    !comparing && dispatch({ type: 'edit', fn, selectBlock, merge, at: merge ? Date.now() : undefined })
 
   const copyAt = (i: number) => {
     const b = patch.blocks[i]
@@ -164,12 +207,14 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
 
   const doSave = async () => {
     if (!dirty || !check.ok || busy) return
+    compareOff()
     const at = state.current
     const ok = await sync.save()
     if (ok) flash(`Saved to ${pad2(at + 1)} ✓`)
   }
   const doRevert = async () => {
     setConfirmRevert(false)
+    compareOff()
     const at = state.current
     await sync.revert()
     flash(`Reverted ${pad2(at + 1)} to the pedal's version. ${MOD}Z brings your changes back.`)
@@ -179,8 +224,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
     if (changeCount > 1) setConfirmRevert(true)
     else void doRevert()
   }
-  const undo = () => !busy && dispatch({ type: 'undo' })
-  const redo = () => !busy && dispatch({ type: 'redo' })
+  const undo = () => !busy && !comparing && dispatch({ type: 'undo' })
+  const redo = () => !busy && !comparing && dispatch({ type: 'redo' })
   const undoOne = (c: Change) => edit((p) => undoChange(p, slot.device, c))
 
   // ---- bank (backup / restore) ----
@@ -289,6 +334,14 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   }
 
   // ---- status line (fixed height: messages never push the layout) ----
+  const compareStatus = () => {
+    const what = prefs.scope === 'patch' ? 'saved patch' : `saved settings of effect ${sel + 1}`
+    const every = cmpHere?.auto ? ` (auto, every ${prefs.seconds} s)` : ''
+    if (!comparing) return `Comparing${every}: your changes.`
+    const where = pedal && live ? `the pedal plays the ${what}` : `showing the ${what}`
+    const sound = pedal && !live ? ' Live is off, so the sound of the pedal does not change.' : ''
+    return `Comparing${every}: ${where}. Your ${plural(changeCount, 'change')} ${changeCount === 1 ? 'is' : 'are'} kept; editing is paused.${sound}`
+  }
   const pedalAt = sync.pedalProgram
   const status: { kind: 'bad' | 'busy' | 'info' | 'ok' | 'quiet'; text: string; dismiss?: () => void } = sync.error
     ? { kind: 'bad', text: sync.error }
@@ -298,8 +351,10 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
         ? { kind: 'bad', text: `Save blocked. ${check.reason}` }
         : sync.busy
           ? { kind: 'busy', text: sync.busy }
-          : bankMsg
-            ? { kind: 'info', text: bankMsg, dismiss: () => setBankMsg(null) }
+          : cmpHere
+            ? { kind: 'info', text: compareStatus() }
+            : bankMsg
+              ? { kind: 'info', text: bankMsg, dismiss: () => setBankMsg(null) }
             : notice
               ? { kind: 'ok', text: notice }
               : pedal && live
@@ -349,7 +404,10 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
             <button
               className={`pill live ${live ? 'on' : ''}`}
               aria-pressed={live}
-              onClick={() => setLive(!live)}
+              onClick={() => {
+                compareOff()
+                setLive(!live)
+              }}
               disabled={busy}
               title={
                 live
@@ -528,7 +586,74 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
         </nav>
 
         <main className="main">
-          <div className="work">
+          <div className={`work ${comparing ? 'comparing' : ''}`}>
+            <div className="compare-row">
+              <div className={`compare ${cmpHere ? 'on' : ''}`} role="group" aria-label="Compare with the saved version">
+                <span className="compare-lbl">Compare with saved</span>
+                <button
+                  className={`compare-btn ${comparing ? 'saved' : ''}`}
+                  aria-pressed={!!cmpHere}
+                  disabled={!cmpHere && (!!compareBlocked || busy)}
+                  title={
+                    compareBlocked ??
+                    (prefs.mode === 'hold'
+                      ? `Hold to hear the saved ${scopeName}; release to go back to your changes. Nothing is lost.`
+                      : prefs.mode === 'auto'
+                        ? `Switch between the saved ${scopeName} and your changes every ${prefs.seconds} s. Click again to stop.`
+                        : `Hear the saved ${scopeName}; click again to go back to your changes. Nothing is lost.`)
+                  }
+                  onClick={() => {
+                    if (prefs.mode === 'hold') return
+                    if (cmpHere) compareOff()
+                    else compareOn(prefs.mode === 'auto')
+                  }}
+                  onPointerDown={(e) => {
+                    if (prefs.mode !== 'hold' || e.button !== 0) return
+                    e.currentTarget.setPointerCapture?.(e.pointerId)
+                    compareOn()
+                  }}
+                  onPointerUp={() => prefs.mode === 'hold' && compareOff()}
+                  onPointerCancel={() => prefs.mode === 'hold' && compareOff()}
+                  onBlur={() => prefs.mode === 'hold' && compareOff()}
+                  onKeyDown={(e) => prefs.mode === 'hold' && !e.repeat && (e.key === ' ' || e.key === 'Enter') && compareOn()}
+                  onKeyUp={(e) => prefs.mode === 'hold' && (e.key === ' ' || e.key === 'Enter') && compareOff()}
+                >
+                  {comparing ? 'Saved' : 'Compare'}
+                </button>
+                <div className="seg" role="radiogroup" aria-label="Compare scope">
+                  {(['patch', 'block'] as const).map((sc) => (
+                    <button
+                      key={sc}
+                      role="radio"
+                      aria-checked={prefs.scope === sc}
+                      onClick={() => setPrefs({ scope: sc })}
+                      title={sc === 'patch' ? 'Compare the whole patch' : 'Compare only the selected effect; the rest stays as edited'}
+                    >
+                      {sc === 'patch' ? 'Patch' : 'Effect'}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  aria-label="Compare mode"
+                  title="Toggle: click on, click off. Hold: saved while pressed. Auto: switches by itself (only with Live off)."
+                  value={prefs.mode === 'auto' ? `auto:${prefs.seconds}` : prefs.mode}
+                  onChange={(e) => {
+                    const [mode, sec] = e.target.value.split(':')
+                    setPrefs(mode === 'auto' ? { mode, seconds: Number(sec) } : { mode: mode as 'toggle' | 'hold' })
+                  }}
+                >
+                  <option value="toggle">Toggle</option>
+                  <option value="hold">Hold</option>
+                  <optgroup label="Auto, switch every">
+                    {Array.from({ length: COMPARE_SECONDS_MAX - COMPARE_SECONDS_MIN + 1 }, (_, k) => k + COMPARE_SECONDS_MIN).map((n) => (
+                      <option key={n} value={`auto:${n}`}>
+                        Auto {n} s
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </div>
+            </div>
             <section className="chain" aria-label="Effect chain">
               <div className="cable" aria-hidden="true" />
               <div className="io">IN</div>
@@ -655,18 +780,21 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                 </div>
               </header>
               {def && def.params.length > 0 ? (
-                <div className="params">
-                  {def.params.map((p, j) => (
-                    <ParamKnob
-                      key={`${state.current}-${sel}-${block.effectId}-${j}`}
-                      def={p}
-                      raw={block.params[j]}
-                      device={devBlock?.params[j]}
-                      help={paramInfo(block.effectId, j)?.help}
-                      firmware={state.firmware}
-                      onChange={(v) => edit((pt) => setParam(pt, sel, j, v), undefined, `p${state.current}.${sel}.${j}`)}
-                    />
-                  ))}
+                <div className={`params ${def.params.every((_, j) => paramDisplay(block.effectId, j) === 'fader') ? 'eq' : ''}`} style={{ '--n': def.params.length } as CSSProperties}>
+                  {def.params.map((p, j) => {
+                    const Control = paramDisplay(block.effectId, j) === 'fader' ? ParamFader : ParamKnob
+                    return (
+                      <Control
+                        key={`${state.current}-${sel}-${block.effectId}-${j}`}
+                        def={p}
+                        raw={block.params[j]}
+                        device={devBlock?.params[j]}
+                        help={paramInfo(block.effectId, j)?.help}
+                        firmware={state.firmware}
+                        onChange={(v) => edit((pt) => setParam(pt, sel, j, v), undefined, `p${state.current}.${sel}.${j}`)}
+                      />
+                    )
+                  })}
                 </div>
               ) : (
                 <p className="empty-note">This block is empty (THRU). Use “Change effect…” to put an effect in it.</p>
@@ -721,7 +849,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
         <span><kbd>{MOD}Z</kbd> undo · <kbd>⇧{MOD}Z</kbd> redo</span>
         <span><kbd>{MOD}S</kbd> save</span>
         <span><kbd>{MOD}C</kbd> / <kbd>{MOD}V</kbd> copy / paste block</span>
-        <span className="hint">Knobs: drag or wheel, Shift = fine, double-click = default</span>
+        <span className="hint">Knobs and faders: drag or wheel, Shift = fine, double-click = default</span>
         <span className="sp" />
         <span>{pedal ? `MS-60B · firmware ${state.firmware.toFixed(2)} · USB` : `Demo · fake data · firmware ${state.firmware.toFixed(2)}`}</span>
       </footer>

@@ -36,8 +36,14 @@ const BUFFER_POLL_MS = 1000
  * with unsaved changes here are a conflict.
  *
  * Save (both): C0, 0x28, 0x32, ack, read back.
+ *
+ * Compare (spec §12, P5): `heard` is the patch to play instead of the working
+ * copy of the open patch (the saved version, whole or for one effect), or null.
+ * With Live on it goes to the edit buffer through the same path as an edit;
+ * with Live off nothing is sent. The working copy is never changed by it, and
+ * leaving the patch restores the original as always.
  */
-export function usePedalSync(pedal: PedalSession | undefined, state: BankState, dispatch: Dispatch<BankAction>, live: boolean) {
+export function usePedalSync(pedal: PedalSession | undefined, state: BankState, dispatch: Dispatch<BankAction>, live: boolean, heard: Patch | null = null) {
   const [pedalProgram, setPedalProgram] = useState<number | null>(pedal?.activeProgram ?? null)
   const [conflict, setConflict] = useState<Conflict | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -62,8 +68,10 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
     [dispatch],
   )
   const liveRef = useRef(live)
+  const heardRef = useRef<{ slot: number; patch: Patch } | null>(null)
   useEffect(() => {
     liveRef.current = live
+    heardRef.current = heard ? { slot: state.current, patch: heard } : null
   })
 
   /** What the pedal's edit buffer holds, as far as the app knows. */
@@ -101,17 +109,19 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
     writePending({ slot, name: s.device.name, raw: s.raw, at: new Date().toISOString() })
   }
 
-  /** Sends the working copy of `slot` to the buffer (pedal must be on `slot`). */
+  /** Sends the working copy of `slot` (or what a comparison plays instead) to the buffer (pedal must be on `slot`). */
   const pushWorking = async (p: PedalSession, slot: number) => {
     const s = stateRef.current.slots[slot]
     const b = bufferRef.current
     if (!s.raw || !b || b.slot !== slot) return
-    const msgs = liveMessages(b.patch, s.working, s.raw)
+    const h = heardRef.current
+    const target = h && h.slot === slot && slot === stateRef.current.current ? h.patch : s.working
+    const msgs = liveMessages(b.patch, target, s.raw)
     if (!msgs.length) return
     notePending(slot)
     await p.sendLive(slot, msgs)
-    bufferRef.current = { slot, patch: s.working }
-    if (patchesEqual(s.working, s.device)) clearPending(slot)
+    bufferRef.current = { slot, patch: target }
+    if (patchesEqual(target, s.device)) clearPending(slot)
   }
 
   /** Puts the original bytes back in the buffer of `slot` (pedal must be on `slot`). */
@@ -157,7 +167,7 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
       })
     }, LIVE_THROTTLE_MS)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [working, live, pedal, enqueue])
+  }, [working, heard, live, pedal, enqueue])
 
   // Live: changing patch (from the app, or following the pedal).
   useEffect(() => {
@@ -217,6 +227,9 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
       if (index !== stateRef.current.current) return
       bufferRef.current = { slot: index, patch }
       if (!patchesEqual(patch, slot.device)) notePending(index)
+      // Comparing: the buffer holds the saved version, not the working copy. A knob turned on
+      // the pedal now must not replace the edits; it is dropped when the comparison ends.
+      if (heardRef.current) return
       act({ type: 'setWorking', index, patch })
     } else if (isDirty(slot)) setConflict({ index, patch, raw })
     else act({ type: 'loadSlot', index, patch, raw, mode: 'replace' })
