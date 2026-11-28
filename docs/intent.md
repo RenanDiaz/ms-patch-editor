@@ -143,6 +143,15 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
 - **Cómo:** en la ranura 33 con escucha en vivo y sin guardar (Revert al final), o el usuario mueve las perillas y la app solo lee. Escribir en el pedal requiere la aprobación del usuario.
 - **Registro:** actualizar `help` de esos parámetros en `src/model/paramInfo.ts` con la fuente "prueba de oído del usuario" y la fecha, solo para los efectos probados.
 
+### P4: Faders en lugar de knobs para los ecualizadores gráficos (por evaluar)
+- **Idea (usuario, 2026-11-28):** evaluar si Ba GEQ puede mostrarse con faders (deslizadores verticales) en vez de knobs, y si el cambio aplicaría a otros efectos.
+- **Datos actuales (`src/protocol/effects60b.generated.ts`):** Ba GEQ y St Bs GEQ tienen 8 parámetros cada uno: 7 bandas (50 Hz, 120 Hz, 400 Hz, 500 Hz, 800 Hz, 4.5 kHz, 10 kHz; rango lineal de −12 a +12 dB, raw 0–24, def 12) y Level (0–150, def 100). Ojo: el nombre de las bandas es el del g200kg; confirmar contra el manual antes de mostrarlas (regla 4).
+- **Recomendación preliminar:** sí, faders para las 7 bandas de Ba GEQ y St Bs GEQ, con el 0 dB como posición central. Level puede seguir como fader en el mismo panel para que la fila se vea como un ecualizador.
+- **Cómo:** no cambia el protocolo ni las escrituras. Un componente `ParamFader` con las mismas props que `ParamKnob` (`src/ui/ParamKnob.tsx`) y el mismo `paramScale`; arrastre vertical, rueda, flechas, doble clic para el valor por defecto, y el mismo tick de "en el pedal". Hay que decidir cómo cambia la fila en 375 px (8 faders caben si cada uno es de unos 40 px).
+- **Otros efectos (criterio, no lista cerrada):** un parámetro se muestra como fader cuando es una cantidad lineal que sube y baja (dB, nivel, mezcla). No aplica a frecuencias ni a Q: Ba PEQ `Freq1`/`Freq2` y `Q1`/`Q2` se ven mejor como knobs. Ba PEQ `Gain1`/`Gain2` sí podrían ser faders, pero son solo dos parámetros; decidir al implementar.
+- **Implementación sugerida:** una pista de presentación por parámetro (p. ej. `display: 'fader' | 'knob'`) en la tabla de efectos o en `paramInfo.ts`, no un `if` por nombre de efecto. Así se decide por parámetro y no hay que tocar la UI para cada efecto.
+- **Pendiente:** decidir si la pista va en los datos generados (regenerar con `scripts/gen-effects-60b.mjs`) o en un archivo aparte de la UI; y que el usuario confirme que quiere faders también para Level y Gain.
+
 ## 13. Rediseño (decisiones del usuario, 2026-11-22)
 
 - **Dirección visual:** A "Escenario" (`docs/design/direcciones/a-escenario.html`) como base, con dos ideas de B "Banco de trabajo": la lista de cambios frente al pedal con deshacer por cambio, y la cadena de cada patch como cuadritos de color en la lista de patches. Insumos: `docs/design/auditoria-2026-11-22.md` y `docs/ux/usuario-real-2026-11-22.md`.
