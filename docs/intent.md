@@ -158,10 +158,11 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
   2. **Mantener:** revertido mientras se mantiene presionado el botón; al soltar, vuelven los cambios.
   3. **Alternar por tiempo:** tocar el botón alterna automáticamente entre revertido y no revertido, con lapsos que el usuario elige entre 1 y 10 segundos.
 - **Recomendación preliminar:** "revertido" = escuchar la copia guardada en el pedal, sin borrar el patch de trabajo. Así comparar nunca pierde ediciones y basta con un estado extra (`compare: 'work' | 'saved'`) en `PedalSession`. Los tres modos usan ese mismo estado; solo cambia quién lo alterna.
-- **Por aclarar con el usuario antes de diseñar:**
-  - En el modo 3, ¿los lapsos de "revertido" y "no revertido" son iguales o se eligen por separado? ¿Se elige el lapso cada vez o se recuerda?
-  - ¿Revertir afecta todo el patch o solo el efecto seleccionado?
-  - Con escucha en vivo, cada cambio de estado envía el patch al pedal (`0x28`). Un alternado automático enviaría escrituras sin que el usuario toque nada en cada vuelta, y la regla 1 exige aprobación explícita por cada operación de escritura. Propuesta: fuera de escucha en vivo, la comparación solo cambia la copia que se muestra y se escucha desde el pedal; con escucha en vivo, el modo 3 queda desactivado o pide aprobación. Confirmar con el usuario.
+- **Decisiones del usuario (2026-11-28):**
+  - **Escrituras:** se acepta la propuesta. Fuera de escucha en vivo, la comparación solo cambia la copia que se escucha desde el pedal. Con escucha en vivo, el modo 3 queda desactivado o pide aprobación por cada vuelta (regla 1).
+  - **Lapsos (modo 3):** son iguales para "revertido" y "no revertido", y la app los recuerda entre sesiones (preferencia por visor: `localStorage` con try/catch, sin estado compartido).
+  - **Alcance:** el usuario elige entre revertir el patch completo o solo el efecto actual. Propuesta de valor por defecto: patch completo. Con "solo el efecto actual", se revierten los parámetros de ese bloque a su copia guardada y el resto sigue en el trabajo.
+- **Pendiente antes de diseñar:** dónde se elige el alcance (en el botón o en un ajuste) y si la preferencia de lapsos y alcance se guarda por patch o global.
 - **Reglas que aplican:** al salir del patch, cerrar o desconectar, la comparación se detiene y se restaura el patch de trabajo o el original según corresponda (regla 3). El temporizador del modo 3 se cancela al salir. Cualquier escritura pasa por `withApprovedWrites()`.
 
 ## 13. Rediseño (decisiones del usuario, 2026-11-22)
