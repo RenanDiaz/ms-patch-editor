@@ -162,7 +162,10 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
   - **Escrituras:** se acepta la propuesta. Fuera de escucha en vivo, la comparación solo cambia la copia que se escucha desde el pedal. Con escucha en vivo, el modo 3 queda desactivado o pide aprobación por cada vuelta (regla 1).
   - **Lapsos (modo 3):** son iguales para "revertido" y "no revertido", y la app los recuerda entre sesiones (preferencia por visor: `localStorage` con try/catch, sin estado compartido).
   - **Alcance:** el usuario elige entre revertir el patch completo o solo el efecto actual. Propuesta de valor por defecto: patch completo. Con "solo el efecto actual", se revierten los parámetros de ese bloque a su copia guardada y el resto sigue en el trabajo.
-- **Pendiente antes de diseñar:** dónde se elige el alcance (en el botón o en un ajuste) y si la preferencia de lapsos y alcance se guarda por patch o global.
+- **Decisiones del usuario (2026-11-28, segunda ronda):**
+  - **Selector de alcance:** un switch (o botón) junto al control de comparación para elegir entre patch completo y efecto actual.
+  - **Persistencia global:** los lapsos (modo 3) y el alcance se guardan de forma global, no por patch.
+- **Pendiente antes de diseñar:** ninguno de la especificación; falta solo el diseño visual del switch y la ubicación exacta junto al botón de comparación.
 - **Reglas que aplican:** al salir del patch, cerrar o desconectar, la comparación se detiene y se restaura el patch de trabajo o el original según corresponda (regla 3). El temporizador del modo 3 se cancela al salir. Cualquier escritura pasa por `withApprovedWrites()`.
 
 ## 13. Rediseño (decisiones del usuario, 2026-11-22)
