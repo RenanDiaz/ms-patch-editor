@@ -334,4 +334,42 @@
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
+/* compare with the saved version (spec P5) */
+.compare-row { display: flex; justify-content: flex-end; }
+.compare { display: inline-flex; align-items: stretch; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--line); border-radius: 10px; }
+.compare-lbl { align-self: center; padding: 0 8px; font-size: 14px; color: var(--muted); }
+.compare.on { border-color: var(--select); }
+.editor .compare button, .editor .compare select { border-radius: 7px; padding: 6px 10px; }
+.editor .compare-btn { min-width: 92px; touch-action: none; user-select: none; }
+.editor .compare-btn.saved { background: var(--select); color: #101820; border-color: var(--select); }
+.compare .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.editor .compare .seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); font-weight: 400; padding: 6px 9px; }
+.editor .compare .seg button[aria-checked="true"] { background: var(--raised); color: var(--text); font-weight: 700; }
+.editor .compare select { background: var(--raised); color: var(--text); border: 1px solid var(--line); font: inherit; }
+.work.comparing .chain, .work.comparing .panel { outline: 2px solid var(--select); outline-offset: 3px; border-radius: 12px; }
+.work.comparing .params, .work.comparing .blk-tools, .work.comparing .sw, .work.comparing .ph-actions, .work.comparing .add { pointer-events: none; opacity: .6; }
+
+/* faders (graphic EQ): one row that reads as a curve */
+.params.eq { grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr)); gap: 2px; max-width: 880px; }
+.fader-control { width: 100%; max-width: 64px; height: 168px; padding: 10px 0; display: flex; justify-content: center; cursor: ns-resize; touch-action: none; border-radius: 8px; }
+.fader-track { position: relative; width: 8px; height: 100%; border-radius: 4px; background: var(--track); }
+.fader-fill { position: absolute; left: 0; right: 0; bottom: var(--lo); height: var(--len); border-radius: 4px; background: var(--text); }
+.fader-zero { position: absolute; left: -12px; right: -12px; bottom: var(--zero); height: 2px; margin-bottom: -1px; background: var(--line); }
+.fader-ghost { position: absolute; left: 14px; width: 10px; bottom: var(--dev); height: 3px; margin-bottom: -1.5px; border-radius: 2px; background: var(--muted); }
+.fader-thumb { position: absolute; left: 50%; bottom: var(--at); width: 34px; height: 16px; margin: 0 0 -8px -17px; border-radius: 4px; background: var(--raised); border: 1px solid #5b6c80; box-shadow: inset 0 -6px 0 -4px var(--text), inset 0 6px 0 -4px var(--text); }
+.param.changed .fader-fill { background: var(--dirty); }
+.param.changed .fader-thumb { border-color: var(--dirty); box-shadow: inset 0 -6px 0 -4px var(--dirty), inset 0 6px 0 -4px var(--dirty); }
+.params.eq .param-value { font-size: 28px; min-height: 28px; }
+.params.eq .param-was { min-height: 34px; line-height: 17px; }
+@media (max-width: 760px) {
+  .params.eq { grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr)); }
+  .params.eq .param { padding: 8px 0; }
+  .params.eq .param-name { font-size: 12px; overflow: visible; text-overflow: clip; }
+  .params.eq .param-value { font-size: 18px; min-height: 20px; }
+  .params.eq .param-was { font-size: 11px; line-height: 14px; min-height: 42px; }
+  .params.eq .param-range { display: none; }
+  .fader-control { height: 150px; }
+  .fader-thumb { width: 26px; margin-left: -13px; }
+}
+
 .param-name.has-help { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }

@@ -1,6 +1,6 @@
 # Intent: MS-60B Patch Editor
 
-- **Estado:** borrador v4. Decisiones: web app primero, guardado explícito con botón.
+- **Estado:** borrador v5. Decisiones: web app primero, guardado explícito con botón.
 - **Dispositivo:** Zoom MS-60B (MultiStomp para bajo), 50 patches, 4 efectos por patch
 - **Referencia de protocolo:** [zoom-ms-utility](https://github.com/g200kg/zoom-ms-utility) de g200kg, licencia MIT. Se reutiliza con atribución.
 - **Referencia de UX:** AX8-Edit (Fractal). Se toma el modelo de edición, no el código ni los assets.
@@ -143,30 +143,34 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
 - **Cómo:** en la ranura 33 con escucha en vivo y sin guardar (Revert al final), o el usuario mueve las perillas y la app solo lee. Escribir en el pedal requiere la aprobación del usuario.
 - **Registro:** actualizar `help` de esos parámetros en `src/model/paramInfo.ts` con la fuente "prueba de oído del usuario" y la fecha, solo para los efectos probados.
 
-### P4: Faders en lugar de knobs para los ecualizadores gráficos (por evaluar)
+### P4: Faders en lugar de knobs para los ecualizadores gráficos — implementado (2026-11-28)
 - **Idea (usuario, 2026-11-28):** evaluar si Ba GEQ puede mostrarse con faders (deslizadores verticales) en vez de knobs, y si el cambio aplicaría a otros efectos.
-- **Datos actuales (`src/protocol/effects60b.generated.ts`):** Ba GEQ y St Bs GEQ tienen 8 parámetros cada uno: 7 bandas (50 Hz, 120 Hz, 400 Hz, 500 Hz, 800 Hz, 4.5 kHz, 10 kHz; rango lineal de −12 a +12 dB, raw 0–24, def 12) y Level (0–150, def 100). Ojo: el nombre de las bandas es el del g200kg; confirmar contra el manual antes de mostrarlas (regla 4).
-- **Recomendación preliminar:** sí, faders para las 7 bandas de Ba GEQ y St Bs GEQ, con el 0 dB como posición central. Level puede seguir como fader en el mismo panel para que la fila se vea como un ecualizador.
-- **Cómo:** no cambia el protocolo ni las escrituras. Un componente `ParamFader` con las mismas props que `ParamKnob` (`src/ui/ParamKnob.tsx`) y el mismo `paramScale`; arrastre vertical, rueda, flechas, doble clic para el valor por defecto, y el mismo tick de "en el pedal". Hay que decidir cómo cambia la fila en 375 px (8 faders caben si cada uno es de unos 40 px).
-- **Otros efectos (criterio, no lista cerrada):** un parámetro se muestra como fader cuando es una cantidad lineal que sube y baja (dB, nivel, mezcla). No aplica a frecuencias ni a Q: Ba PEQ `Freq1`/`Freq2` y `Q1`/`Q2` se ven mejor como knobs. Ba PEQ `Gain1`/`Gain2` sí podrían ser faders, pero son solo dos parámetros; decidir al implementar.
-- **Implementación sugerida:** una pista de presentación por parámetro (p. ej. `display: 'fader' | 'knob'`) en la tabla de efectos o en `paramInfo.ts`, no un `if` por nombre de efecto. Así se decide por parámetro y no hay que tocar la UI para cada efecto.
-- **Pendiente:** decidir si la pista va en los datos generados (regenerar con `scripts/gen-effects-60b.mjs`) o en un archivo aparte de la UI; y que el usuario confirme que quiere faders también para Level y Gain.
+- **Qué hace:** Ba GEQ y St Bs GEQ muestran sus 8 parámetros como faders en una fila: las 7 bandas (−12 a +12, con la línea de 0 en el centro y el relleno desde esa línea) y Level (0–150, relleno desde abajo). El resto de los efectos sigue con knobs.
+- **Fuente (regla 4):** nombres y rangos de las bandas comprobados contra la lista oficial de Zoom Ver.2 (`docs/E_MS-60B_FX-list_v2.pdf`): 50Hz, 120Hz, 400Hz, 500Hz, 800Hz, 4.5kHz, 10kHz a −12–12, en los dos efectos. Coinciden con g200kg.
+- **Componente:** `ParamFader` (`src/ui/ParamFader.tsx`), con las mismas props, escala y gestos que `ParamKnob`: arrastre vertical (el control sigue al puntero; Shift = fino), rueda, flechas, Page Up/Down, Home/End, doble clic / Alt+clic / Supr = valor por defecto, clic en el valor para escribirlo, y la marca de "en el pedal". Los gestos compartidos están en `src/ui/useParamControl.ts`.
+- **Pista de presentación:** por parámetro, en `src/ui/paramDisplay.ts` (id de efecto → índices con fader), no un `if` por nombre de efecto ni en la tabla generada (esa tabla es dato portado de g200kg; la presentación es de la UI). Agregar faders a otro efecto es una línea ahí.
+- **Criterio para otros efectos:** fader para una cantidad lineal que sube y baja (dB, nivel) cuando una fila de ellos se lee como una curva. No para frecuencias ni Q. Ba PEQ queda con knobs: `Gain1`/`Gain2` son solo dos y van intercalados con Freq y Q.
+- **375 px:** los 8 faders caben en una fila (probado en navegador, sin desplazamiento horizontal); ahí se oculta el texto del rango.
+- **Protocolo y escrituras:** sin cambios.
 
-### P5: Comparar: revertir cambios temporalmente (por diseñar)
+### P5: Comparar: revertir cambios temporalmente — implementado (2026-11-28)
 - **Idea (usuario, 2026-11-28):** poder revertir los cambios temporalmente, para comparar el sonido con el original, de tres modos:
-  1. **Alternar:** tocar el botón lo deja revertido hasta que se vuelva a tocar.
-  2. **Mantener:** revertido mientras se mantiene presionado el botón; al soltar, vuelven los cambios.
-  3. **Alternar por tiempo:** tocar el botón alterna automáticamente entre revertido y no revertido, con lapsos que el usuario elige entre 1 y 10 segundos.
-- **Recomendación preliminar:** "revertido" = escuchar la copia guardada en el pedal, sin borrar el patch de trabajo. Así comparar nunca pierde ediciones y basta con un estado extra (`compare: 'work' | 'saved'`) en `PedalSession`. Los tres modos usan ese mismo estado; solo cambia quién lo alterna.
-- **Decisiones del usuario (2026-11-28):**
-  - **Escrituras:** se acepta la propuesta. Fuera de escucha en vivo, la comparación solo cambia la copia que se escucha desde el pedal. Con escucha en vivo, el modo 3 queda desactivado o pide aprobación por cada vuelta (regla 1).
-  - **Lapsos (modo 3):** son iguales para "revertido" y "no revertido", y la app los recuerda entre sesiones (preferencia por visor: `localStorage` con try/catch, sin estado compartido).
-  - **Alcance:** el usuario elige entre revertir el patch completo o solo el efecto actual. Propuesta de valor por defecto: patch completo. Con "solo el efecto actual", se revierten los parámetros de ese bloque a su copia guardada y el resto sigue en el trabajo.
-- **Decisiones del usuario (2026-11-28, segunda ronda):**
-  - **Selector de alcance:** un switch (o botón) junto al control de comparación para elegir entre patch completo y efecto actual.
-  - **Persistencia global:** los lapsos (modo 3) y el alcance se guardan de forma global, no por patch.
-- **Pendiente antes de diseñar:** ninguno de la especificación; falta solo el diseño visual del switch y la ubicación exacta junto al botón de comparación.
-- **Reglas que aplican:** al salir del patch, cerrar o desconectar, la comparación se detiene y se restaura el patch de trabajo o el original según corresponda (regla 3). El temporizador del modo 3 se cancela al salir. Cualquier escritura pasa por `withApprovedWrites()`.
+  1. **Alternar (Toggle):** tocar el botón lo deja revertido hasta que se vuelva a tocar.
+  2. **Mantener (Hold):** revertido mientras se mantiene presionado el botón (puntero, Espacio o Enter); al soltar, vuelven los cambios.
+  3. **Alternar por tiempo (Auto):** tocar el botón alterna automáticamente entre revertido y no revertido, con lapsos de 1 a 10 segundos, iguales para los dos lados. Otro toque lo detiene.
+- **Qué es "revertido":** se escucha y se muestra la copia guardada en el pedal; el patch de trabajo no se toca, así que comparar nunca pierde ediciones. Mientras se muestra la copia guardada la edición queda en pausa (lo que está en pantalla no es la copia que se edita). Guardar y Revertir terminan la comparación y siguen con su acción.
+- **Alcance:** un selector "Patch | Effect" junto al botón. Patch (por defecto) = todo el patch guardado. Effect = solo el bloque seleccionado vuelve a su copia guardada (parámetros y ON/OFF); el resto sigue como está editado. Si ese bloque no tiene cambios o es nuevo (sin copia guardada), no hay nada que comparar y el botón lo dice.
+- **Controles:** fila "Compare with saved" sobre la cadena: botón, selector de alcance y lista de modo (Toggle, Hold, Auto 1–10 s). La línea de estado dice qué lado suena.
+- **Preferencias:** modo, lapso y alcance se guardan de forma global (no por patch) en `localStorage` (`ms60b.compare`, con try/catch; sin eso la app funciona con los valores por defecto).
+- **Escrituras (decisión del usuario, 2026-11-28):**
+  - **Con escucha en vivo**, Toggle y Hold envían la copia a escuchar al buffer del patch activo por el mismo camino que una edición (`PedalSession.sendLive` → `withApprovedWrites()`: `0x31` si solo cambian parámetros de los efectos 1-3, `0x28` en otro caso). Cada envío responde a un toque del usuario. No hay `0x32`: nada queda guardado.
+  - **Con escucha en vivo, Auto está desactivado**: un temporizador no envía al pedal por su cuenta (regla 1). Encender Live con Auto corriendo detiene la comparación.
+  - **Sin escucha en vivo** (y en el demo) no se envía nada: la comparación solo cambia lo que se muestra. El pedal ya está tocando su patch guardado.
+- **Límite conocido (por decidir con el usuario):** con estas reglas el modo Auto nunca cambia el sonido: con Live está desactivado y sin Live el pedal no recibe las ediciones. Hoy sirve solo para comparar valores en pantalla. Para que Auto se oiga hay que aceptar que arrancarlo es la aprobación de sus envíos (acotados al buffer, sin Store) y cambiar la regla 1 en ese punto.
+- **Al salir (regla 3):** cambiar de patch, Revertir, apagar Live o cerrar terminan la comparación y cancelan el temporizador; la restauración del original al salir de un patch sin guardar es la de siempre. Si el buffer ya tiene el original (comparando el patch completo), no queda nada pendiente de restaurar.
+- **Cambios en el pedal mientras se compara (Live):** una perilla movida en el pedal no reemplaza las ediciones; al terminar la comparación vuelve el patch de trabajo.
+- **Código:** `src/model/compare.ts` (`savedView`), `src/ui/comparePrefs.ts`, `usePedalSync` (parámetro `heard`), controles en `EditorPage`. `PedalSession` no cambió: no hay un camino de escritura nuevo.
+- **Probado:** con el pedal simulado (`src/test/fakePedal.ts`) y en navegador con el demo. **No probado en el pedal real** (requiere aprobación del usuario).
 
 ## 13. Rediseño (decisiones del usuario, 2026-11-22)
 

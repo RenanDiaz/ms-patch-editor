@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useState } from 'react'
 import type { ParamDef } from '../protocol/effectTypes'
-import { clamp, coarseStep, paramKind, paramScale, parseTyped } from './paramControl'
+import { paramKind, parseTyped, type ParamScale } from './paramControl'
+import { useParamControl } from './useParamControl'
 
-interface Props {
+export interface ParamProps {
   def: ParamDef
   raw: number
   firmware: number
@@ -26,86 +27,20 @@ const angleOf = (frac: number) => -135 + 270 * frac
  * - knob: vertical drag (Shift = fine), wheel (Shift = fine), arrows ±1,
  *   PageUp/PageDown coarse, Home/End; double-click, Alt/Option+click or
  *   Delete/Backspace = default value;
- * - value: double-click to type a number (Enter applies, Esc cancels, clamped);
+ * - value: click to type a number (Enter applies, Esc cancels, clamped);
  * - two-state parameters: a switch only; labelled parameters (cabinets,
  *   lists): a drop-down only (one control per value).
  * Changed = different from what the pedal has (`device`), shown as
  * "on pedal: X" and a tick on the arc.
  */
-export function ParamKnob({ def, raw, firmware, device, help, onChange }: Props) {
-  const scale = paramScale(def, firmware)
-  const pos = scale.toPos(raw)
-  const last = scale.steps - 1
-  const drag = useRef<{ y: number; pos: number } | null>(null)
+export function ParamKnob({ def, raw, firmware, device, help, onChange }: ParamProps) {
+  const { scale, pos, last, setPos, slider } = useParamControl(def, raw, firmware, onChange)
   const kind = paramKind(def, firmware)
-  const [typing, setTyping] = useState<string | null>(null)
-  const toDefault = () => setPos(scale.toPos(def.def))
   const changed = device !== undefined && device !== raw
-
-  const setPos = (p: number) => {
-    const next = scale.toRaw(clamp(p, 0, last))
-    if (next !== raw) onChange(next)
-  }
-
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.altKey) {
-      toDefault()
-      return
-    }
-    e.currentTarget.setPointerCapture?.(e.pointerId)
-    drag.current = { y: e.clientY, pos }
-  }
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return
-    // Full range in ~200 px; Shift = 1 step per 8 px.
-    const dy = drag.current.y - e.clientY
-    const delta = e.shiftKey ? dy / 8 : (dy / 200) * Math.max(last, 1)
-    setPos(drag.current.pos + delta)
-  }
-  const onPointerUp = () => (drag.current = null)
-
-  // Native non-passive listener so the wheel edits the value without scrolling the page.
-  const knobRef = useRef<HTMLDivElement>(null)
-  const wheelRef = useRef<(e: WheelEvent) => void>(() => {})
-  useEffect(() => {
-    wheelRef.current = (e: WheelEvent) => {
-      e.preventDefault()
-      const dir = e.deltaY < 0 ? 1 : -1
-      setPos(pos + dir * (e.shiftKey ? 1 : coarseStep(scale.steps)))
-    }
-  })
-  useEffect(() => {
-    const el = knobRef.current
-    if (!el) return
-    const h = (e: WheelEvent) => wheelRef.current(e)
-    el.addEventListener('wheel', h, { passive: false })
-    return () => el.removeEventListener('wheel', h)
-  }, [kind])
-
-  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const step: Record<string, number> = {
-      ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1,
-      PageUp: coarseStep(scale.steps), PageDown: -coarseStep(scale.steps),
-    }
-    if (e.key in step) setPos(pos + step[e.key])
-    else if (e.key === 'Home') setPos(0)
-    else if (e.key === 'End') setPos(last)
-    else if (e.key === 'Delete' || e.key === 'Backspace') toDefault()
-    else return
-    e.preventDefault()
-  }
 
   const label = scale.label(raw)
   const pedalText = changed ? scale.label(device) : null
-  const was = (
-    <div className="param-was">
-      {pedalText !== null && (
-        <>
-          on pedal: <b>{pedalText}</b>
-        </>
-      )}
-    </div>
-  )
+  const was = <ParamWas text={pedalText} />
 
   if (kind === 'toggle') {
     const on = pos === 1
@@ -158,7 +93,7 @@ export function ParamKnob({ def, raw, firmware, device, help, onChange }: Props)
     <div className={`param ${changed ? 'changed' : ''}`}>
       <ParamName name={def.name} help={help} />
       <div
-        ref={knobRef}
+        {...slider}
         className="knob param-control"
         role="slider"
         tabIndex={0}
@@ -167,12 +102,6 @@ export function ParamKnob({ def, raw, firmware, device, help, onChange }: Props)
         aria-valuemax={last}
         aria-valuenow={pos}
         aria-valuetext={changed ? `${label} (on pedal: ${pedalText})` : label}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        onKeyDown={onKeyDown}
-        onDoubleClick={toDefault}
         title={`Drag or use the wheel (Shift = fine), arrow keys, Page Up/Down. Double-click, Alt+click or Delete = default (${scale.label(def.def)}).`}
       >
         <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -183,34 +112,7 @@ export function ParamKnob({ def, raw, firmware, device, help, onChange }: Props)
           <line x1="50" y1="50" x2={px} y2={py} className="knob-pointer" />
         </svg>
       </div>
-      {typing !== null ? (
-        <input
-          className="param-value param-input"
-          aria-label={`${def.name} (type a value)`}
-          autoFocus
-          onFocus={(e) => e.target.select()}
-          value={typing}
-          onChange={(e) => setTyping(e.target.value)}
-          onBlur={() => setTyping(null)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              const r = parseTyped(scale, typing)
-              if (r !== null && r !== raw) onChange(r)
-              setTyping(null)
-            } else if (e.key === 'Escape') setTyping(null)
-          }}
-        />
-      ) : (
-        <button
-          type="button"
-          className="param-value param-value-edit"
-          title="Click to type a value"
-          aria-label={`${def.name}: ${label}. Click to type a value`}
-          onClick={() => setTyping(label)}
-        >
-          {label}
-        </button>
-      )}
+      <ParamValue name={def.name} scale={scale} raw={raw} onChange={onChange} />
       {was}
       <div className="param-range">
         {scale.label(scale.toRaw(0))} – {scale.label(scale.toRaw(last))}
@@ -219,8 +121,58 @@ export function ParamKnob({ def, raw, firmware, device, help, onChange }: Props)
   )
 }
 
+/** "on pedal: X" under a control whose value differs from the pedal's (keeps its height when empty). */
+export function ParamWas({ text }: { text: string | null }) {
+  return (
+    <div className="param-was">
+      {text !== null && (
+        <>
+          on pedal: <b>{text}</b>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The value as text; one click lets you type a number (Enter applies, Esc cancels, clamped). */
+export function ParamValue({ name, scale, raw, onChange }: { name: string; scale: ParamScale; raw: number; onChange: (raw: number) => void }) {
+  const [typing, setTyping] = useState<string | null>(null)
+  const label = scale.label(raw)
+  if (typing !== null) {
+    return (
+      <input
+        className="param-value param-input"
+        aria-label={`${name} (type a value)`}
+        autoFocus
+        onFocus={(e) => e.target.select()}
+        value={typing}
+        onChange={(e) => setTyping(e.target.value)}
+        onBlur={() => setTyping(null)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            const r = parseTyped(scale, typing)
+            if (r !== null && r !== raw) onChange(r)
+            setTyping(null)
+          } else if (e.key === 'Escape') setTyping(null)
+        }}
+      />
+    )
+  }
+  return (
+    <button
+      type="button"
+      className="param-value param-value-edit"
+      title="Click to type a value"
+      aria-label={`${name}: ${label}. Click to type a value`}
+      onClick={() => setTyping(label)}
+    >
+      {label}
+    </button>
+  )
+}
+
 /** Parameter name; with help text it gets a dotted underline and a tooltip (what it does, and its direction). */
-function ParamName({ name, help }: { name: string; help?: string }) {
+export function ParamName({ name, help }: { name: string; help?: string }) {
   if (!help) return <div className="param-name" title={name}>{name}</div>
   return (
     <div className="param-name has-help" title={`${name}: ${help}`} tabIndex={0} aria-label={`${name}. ${help}`}>
