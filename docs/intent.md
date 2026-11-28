@@ -152,6 +152,18 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
 - **Implementación sugerida:** una pista de presentación por parámetro (p. ej. `display: 'fader' | 'knob'`) en la tabla de efectos o en `paramInfo.ts`, no un `if` por nombre de efecto. Así se decide por parámetro y no hay que tocar la UI para cada efecto.
 - **Pendiente:** decidir si la pista va en los datos generados (regenerar con `scripts/gen-effects-60b.mjs`) o en un archivo aparte de la UI; y que el usuario confirme que quiere faders también para Level y Gain.
 
+### P5: Comparar: revertir cambios temporalmente (por diseñar)
+- **Idea (usuario, 2026-11-28):** poder revertir los cambios temporalmente, para comparar el sonido con el original, de tres modos:
+  1. **Alternar:** tocar el botón lo deja revertido hasta que se vuelva a tocar.
+  2. **Mantener:** revertido mientras se mantiene presionado el botón; al soltar, vuelven los cambios.
+  3. **Alternar por tiempo:** tocar el botón alterna automáticamente entre revertido y no revertido, con lapsos que el usuario elige entre 1 y 10 segundos.
+- **Recomendación preliminar:** "revertido" = escuchar la copia guardada en el pedal, sin borrar el patch de trabajo. Así comparar nunca pierde ediciones y basta con un estado extra (`compare: 'work' | 'saved'`) en `PedalSession`. Los tres modos usan ese mismo estado; solo cambia quién lo alterna.
+- **Por aclarar con el usuario antes de diseñar:**
+  - En el modo 3, ¿los lapsos de "revertido" y "no revertido" son iguales o se eligen por separado? ¿Se elige el lapso cada vez o se recuerda?
+  - ¿Revertir afecta todo el patch o solo el efecto seleccionado?
+  - Con escucha en vivo, cada cambio de estado envía el patch al pedal (`0x28`). Un alternado automático enviaría escrituras sin que el usuario toque nada en cada vuelta, y la regla 1 exige aprobación explícita por cada operación de escritura. Propuesta: fuera de escucha en vivo, la comparación solo cambia la copia que se muestra y se escucha desde el pedal; con escucha en vivo, el modo 3 queda desactivado o pide aprobación. Confirmar con el usuario.
+- **Reglas que aplican:** al salir del patch, cerrar o desconectar, la comparación se detiene y se restaura el patch de trabajo o el original según corresponda (regla 3). El temporizador del modo 3 se cancela al salir. Cualquier escritura pasa por `withApprovedWrites()`.
+
 ## 13. Rediseño (decisiones del usuario, 2026-11-22)
 
 - **Dirección visual:** A "Escenario" (`docs/design/direcciones/a-escenario.html`) como base, con dos ideas de B "Banco de trabajo": la lista de cambios frente al pedal con deshacer por cambio, y la cadena de cada patch como cuadritos de color en la lista de patches. Insumos: `docs/design/auditoria-2026-11-22.md` y `docs/ux/usuario-real-2026-11-22.md`.
