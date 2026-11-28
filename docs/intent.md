@@ -152,6 +152,22 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
 - **Implementación sugerida:** una pista de presentación por parámetro (p. ej. `display: 'fader' | 'knob'`) en la tabla de efectos o en `paramInfo.ts`, no un `if` por nombre de efecto. Así se decide por parámetro y no hay que tocar la UI para cada efecto.
 - **Pendiente:** decidir si la pista va en los datos generados (regenerar con `scripts/gen-effects-60b.mjs`) o en un archivo aparte de la UI; y que el usuario confirme que quiere faders también para Level y Gain.
 
+### P5: Comparar: revertir cambios temporalmente (por diseñar)
+- **Idea (usuario, 2026-11-28):** poder revertir los cambios temporalmente, para comparar el sonido con el original, de tres modos:
+  1. **Alternar:** tocar el botón lo deja revertido hasta que se vuelva a tocar.
+  2. **Mantener:** revertido mientras se mantiene presionado el botón; al soltar, vuelven los cambios.
+  3. **Alternar por tiempo:** tocar el botón alterna automáticamente entre revertido y no revertido, con lapsos que el usuario elige entre 1 y 10 segundos.
+- **Recomendación preliminar:** "revertido" = escuchar la copia guardada en el pedal, sin borrar el patch de trabajo. Así comparar nunca pierde ediciones y basta con un estado extra (`compare: 'work' | 'saved'`) en `PedalSession`. Los tres modos usan ese mismo estado; solo cambia quién lo alterna.
+- **Decisiones del usuario (2026-11-28):**
+  - **Escrituras:** se acepta la propuesta. Fuera de escucha en vivo, la comparación solo cambia la copia que se escucha desde el pedal. Con escucha en vivo, el modo 3 queda desactivado o pide aprobación por cada vuelta (regla 1).
+  - **Lapsos (modo 3):** son iguales para "revertido" y "no revertido", y la app los recuerda entre sesiones (preferencia por visor: `localStorage` con try/catch, sin estado compartido).
+  - **Alcance:** el usuario elige entre revertir el patch completo o solo el efecto actual. Propuesta de valor por defecto: patch completo. Con "solo el efecto actual", se revierten los parámetros de ese bloque a su copia guardada y el resto sigue en el trabajo.
+- **Decisiones del usuario (2026-11-28, segunda ronda):**
+  - **Selector de alcance:** un switch (o botón) junto al control de comparación para elegir entre patch completo y efecto actual.
+  - **Persistencia global:** los lapsos (modo 3) y el alcance se guardan de forma global, no por patch.
+- **Pendiente antes de diseñar:** ninguno de la especificación; falta solo el diseño visual del switch y la ubicación exacta junto al botón de comparación.
+- **Reglas que aplican:** al salir del patch, cerrar o desconectar, la comparación se detiene y se restaura el patch de trabajo o el original según corresponda (regla 3). El temporizador del modo 3 se cancela al salir. Cualquier escritura pasa por `withApprovedWrites()`.
+
 ## 13. Rediseño (decisiones del usuario, 2026-11-22)
 
 - **Dirección visual:** A "Escenario" (`docs/design/direcciones/a-escenario.html`) como base, con dos ideas de B "Banco de trabajo": la lista de cambios frente al pedal con deshacer por cambio, y la cadena de cada patch como cuadritos de color en la lista de patches. Insumos: `docs/design/auditoria-2026-11-22.md` y `docs/ux/usuario-real-2026-11-22.md`.
