@@ -372,13 +372,42 @@ describe('compare with the saved version (simulated pedal, spec P5)', () => {
     expect(firstKnob()).toHaveAttribute('aria-valuenow', '15')
   })
 
-  it('Live on: auto is refused (a timer must not send to the pedal on its own)', async () => {
+  it('Live on, auto: the pedal alternates between saved and edited by itself; stopping leaves the edit; nothing is stored', async () => {
     const { pedal } = await connected()
+    pedal0 = pedal
     fireEvent.keyDown(firstKnob(), { key: 'ArrowUp' })
-    await waitFor(() => expect(writes(pedal.sent).length).toBe(1))
+    await waitFor(() => expect(gain()).toBe(15))
     fireEvent.change(screen.getByRole('combobox', { name: 'Compare mode' }), { target: { value: 'auto:1' } })
-    expect(compareBtn()).toBeDisabled()
-    expect(compareBtn().title).toMatch(/Auto is off while Live is on/)
+    fireEvent.click(compareBtn())
+    await waitFor(() => expect(gain()).toBe(14))
+    await waitFor(() => expect(gain()).toBe(15), { timeout: 2000 })
+    await waitFor(() => expect(gain()).toBe(14), { timeout: 2000 })
+    fireEvent.click(compareBtn())
+    await waitFor(() => expect(gain()).toBe(15))
+    const n = writes(pedal.sent).length
+    await act(() => new Promise((r) => setTimeout(r, 1300)))
+    expect(writes(pedal.sent)).toHaveLength(n) // stopped: the timer sends nothing more
+    expect(writes(pedal.sent).every((m) => m[4] === 0x31)).toBe(true)
+    expect(pedal.memory[active]).toEqual(original[active])
+    expect(dirtyShown()).toBe(true)
+  })
+
+  it('Live on, auto: leaving the patch stops the timer and the slot stays as it was', async () => {
+    const { pedal } = await connected()
+    pedal0 = pedal
+    fireEvent.keyDown(firstKnob(), { key: 'ArrowUp' })
+    await waitFor(() => expect(gain()).toBe(15))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Compare mode' }), { target: { value: 'auto:1' } })
+    fireEvent.click(compareBtn())
+    await waitFor(() => expect(gain()).toBe(14))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^06\\s*${nameOf(5)}`) }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Revert and open 06', hidden: true }))
+    await waitFor(() => expect(pedal.program).toBe(5))
+    const n = writes(pedal.sent).length
+    await act(() => new Promise((r) => setTimeout(r, 1300)))
+    expect(writes(pedal.sent)).toHaveLength(n)
+    expect(pedal.memory[active]).toEqual(original[active])
+    expect(pedal.buffer).toEqual(original[5])
   })
 
   it('Live off: comparing (auto included) only changes what is shown; nothing is sent', async () => {
@@ -394,7 +423,7 @@ describe('compare with the saved version (simulated pedal, spec P5)', () => {
     expect(firstKnob()).toHaveAttribute('aria-valuenow', '15')
     await settle()
     expect(writes(pedal.sent)).toEqual([])
-    // Turning Live on under the timer stops the comparison before anything is sent by it.
+    // Turning Live on or off ends a comparison in progress.
     fireEvent.click(screen.getByRole('button', { name: 'Live' }))
     await waitFor(() => expect(decodePatch60B(pedal.buffer).effects[0].params[0]).toBe(15))
     expect(compareBtn()).toHaveAttribute('aria-pressed', 'false')
