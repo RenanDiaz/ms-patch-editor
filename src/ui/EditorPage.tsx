@@ -103,9 +103,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const work = slot.working
   // ---- compare: the saved version, heard and shown for a moment; the working copy is not touched ----
   const saved = savedView(work, slot.device, prefs.scope, Math.min(state.selectedBlock, work.blocks.length - 1))
-  /** A timer must not write to the pedal on its own (CLAUDE.md rule 1): no auto mode while Live is on. */
-  const autoBlocked = !!pedal && live
-  const cmpHere = cmp && cmp.slot === state.current && saved && !(cmp.auto && autoBlocked) ? cmp : null
+  const cmpHere = cmp && cmp.slot === state.current && saved ? cmp : null
   const comparing = cmpHere?.side === 'saved'
   /** What the chain and the panel show: the working copy, or the saved version while comparing. */
   const patch = comparing && saved ? saved : work
@@ -156,10 +154,13 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   }, [state.current])
 
   // A comparison ends by itself when there is nothing left to compare here: another patch,
-  // no unsaved difference in the chosen scope, or Live switched on under the timer.
+  // or no unsaved difference in the chosen scope. The timer also stops on any pedal error:
+  // it must not keep sending by itself when something went wrong (user's decision, 2026-11-28:
+  // starting Auto approves its sends to the edit buffer, until it is stopped).
+  const syncError = sync.error
   useEffect(() => {
-    if (cmp && !cmpHere) setCmp(null)
-  }, [cmp, cmpHere])
+    if (cmp && (!cmpHere || (cmp.auto && syncError))) setCmp(null)
+  }, [cmp, cmpHere, syncError])
   const autoRunning = !!cmpHere?.auto
   useEffect(() => {
     if (!autoRunning) return
@@ -179,9 +180,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
     ? 'Nothing to compare: this patch has no unsaved changes.'
     : !saved
       ? 'Nothing to compare: this effect has no saved version that differs. Choose Patch to compare everything.'
-      : prefs.mode === 'auto' && autoBlocked
-        ? 'Auto is off while Live is on: a timer must not send to the pedal on its own. Use Toggle or Hold, or turn Live off.'
-        : null
+      : null
 
   // ---- edits (paused while the saved version is on screen: it is not the copy being edited) ----
   const edit = (fn: (p: Patch) => Patch, selectBlock?: number, merge?: string) =>
@@ -599,7 +598,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                     (prefs.mode === 'hold'
                       ? `Hold to hear the saved ${scopeName}; release to go back to your changes. Nothing is lost.`
                       : prefs.mode === 'auto'
-                        ? `Switch between the saved ${scopeName} and your changes every ${prefs.seconds} s. Click again to stop.`
+                        ? `Switch between the saved ${scopeName} and your changes every ${prefs.seconds} s${pedal && live ? ', on the pedal, so you can keep playing' : ''}. Click again to stop. Nothing is saved.`
                         : `Hear the saved ${scopeName}; click again to go back to your changes. Nothing is lost.`)
                   }
                   onClick={() => {
@@ -635,7 +634,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                 </div>
                 <select
                   aria-label="Compare mode"
-                  title="Toggle: click on, click off. Hold: saved while pressed. Auto: switches by itself (only with Live off)."
+                  title="Toggle: click on, click off. Hold: saved while pressed. Auto: switches by itself every N seconds until you stop it."
                   value={prefs.mode === 'auto' ? `auto:${prefs.seconds}` : prefs.mode}
                   onChange={(e) => {
                     const [mode, sec] = e.target.value.split(':')
