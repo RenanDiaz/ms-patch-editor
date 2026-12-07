@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react'
 import { focusOf, initBank, type BankState } from '../model/bank'
 import { patchFromDevice } from '../model/fromDevice'
-import { toBackupJson } from '../protocol/backupFile'
 import { PedalSession } from '../protocol/pedalSession'
-import type { BankCapture } from '../protocol/scanBank'
-import { variantLabel } from '../protocol/variant'
 import type { WebMidiConnection } from '../transport/webMidi'
 import { connectWebMidi } from '../transport/webMidi'
 import { EditorPage } from './EditorPage'
@@ -24,16 +21,7 @@ type Phase =
   | { kind: 'busy'; text: string }
   | { kind: 'error'; message: string }
   | { kind: 'ready'; session: PedalSession; initial: BankState; ports: string }
-  /** Read, but the editor cannot edit this firmware yet (OS50G, 146-byte patches). Nothing was written. */
-  | { kind: 'unsupported'; cap: BankCapture }
 
-function downloadBackup(cap: BankCapture) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([toBackupJson(cap, `Bank backup, ${variantLabel(cap.variant, cap.identity.version)} (MS-60B Edit).`)], { type: 'application/json' }))
-  a.download = `ms60b-os50g-backup-${new Date().toISOString().replace(/[:.]/g, '-')}.json`
-  a.click()
-  URL.revokeObjectURL(a.href)
-}
 
 /**
  * The editor on the real pedal: connect, read the 50 patches, edit with live
@@ -54,12 +42,6 @@ export function PedalEditorPage({ connect = connectWebMidi, sessionOptions, live
       const c = await connect()
       const session = new PedalSession(c.transport, sessionOptions)
       const cap = await session.scan((slot) => setPhase({ kind: 'busy', text: `Reading ${Math.min(slot + 1, 50)}/50…` }))
-      if (cap.variant !== 'ms60b') {
-        session.close()
-        c.transport.close()
-        setPhase({ kind: 'unsupported', cap })
-        return
-      }
       session.startPolling(sessionOptions?.gapMs === 0 ? 20 : 250)
       const patches = cap.patches.map(patchFromDevice)
       const bank = initBank(cap.identity.firmware, patches, cap.patches)
@@ -92,15 +74,6 @@ export function PedalEditorPage({ connect = connectWebMidi, sessionOptions, live
         <button className="primary" onClick={start} disabled={phase.kind === 'busy'}>
           {phase.kind === 'busy' ? phase.text : 'Connect'}
         </button>
-        {phase.kind === 'unsupported' && (
-          <div role="alert">
-            <p className="bad">
-              This pedal is an {variantLabel(phase.cap.variant, phase.cap.identity.version)}. The editor cannot edit this firmware
-              yet. It read the 50 patches and wrote nothing.
-            </p>
-            <button onClick={() => downloadBackup(phase.cap)}>Download a read-only backup</button>
-          </div>
-        )}
         {phase.kind === 'error' && (
           <p className="bad" role="alert">
             {phase.message}

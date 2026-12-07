@@ -145,7 +145,7 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
 
   // Offer to restore a slot left edited by a previous session that ended abruptly.
   useEffect(() => {
-    if (!pedal) return
+    if (!pedal || pedal.variant !== 'ms60b') return // restoring writes; not on the custom MS-50G OS yet
     const p = readPending()
     if (!p) return
     const now = stateRef.current.slots[p.slot]?.raw
@@ -334,6 +334,7 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
     await enqueue(`Saving to ${String(stateRef.current.current + 1).padStart(2, '0')}…`, async () => {
       setError(null)
       const s = stateRef.current.slots[index]
+      if (pedal.variant !== 'ms60b') throw new Error('Saving to the custom MS-50G OS firmware is not available yet. Nothing was sent.')
       if (!s.raw) throw new Error('No bytes were read from the pedal for this patch.')
       const back = pedal.activeProgram
       const bytes = encodePatch60B(s.raw, toEncodable(s.working))

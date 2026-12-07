@@ -446,7 +446,7 @@ describe('compare with the saved version (simulated pedal, spec P5)', () => {
 })
 
 describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
-  it('reads, says it cannot edit it yet, offers a backup and writes nothing', async () => {
+  it('opens the editor with 6 blocks, read only: Save, Live, copy/swap and restore off; editing writes nothing', async () => {
     const pedal = fakePedal({ firmware: 'os50g' })
     render(
       <PedalEditorPage
@@ -455,9 +455,24 @@ describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
       />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
-    expect(await screen.findByText(/custom MS-50G OS \(firmware 3\.10, 6 effects per patch\)/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Download a read-only backup' })).toBeTruthy()
+    await screen.findByText(/MS-60B · firmware 3.10 · custom MS-50G OS · USB/)
+    expect(screen.getByText(/the editor only reads this pedal for now/)).toBeTruthy()
+    const chain = screen.getByRole('region', { name: 'Effect chain' })
+    expect(chain.querySelectorAll(':scope > .blk').length).toBe(6)
+    expect((screen.getByRole('button', { name: /Live/ }) as HTMLButtonElement).disabled).toBe(true)
+
+    // Edit a knob, then try Save (button and shortcut): nothing is written.
+    const knob = within(chain).queryAllByRole('slider')[0] ?? screen.getAllByRole('slider')[0]
+    fireEvent.keyDown(knob, { key: 'ArrowUp' })
+    await screen.findByText(/1 unsaved change/)
+    const save = screen.getAllByRole('button').find((b) => b.textContent?.trim().startsWith('Save'))! as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    fireEvent.click(screen.getByRole('button', { name: /Bank/ }))
+    for (const name of [/Copy this patch to/, /Swap this patch with/, /Restore bank from file/]) {
+      expect((screen.getByRole('menuitem', { name }) as HTMLButtonElement).disabled).toBe(true)
+    }
+    await act(async () => new Promise((r) => setTimeout(r, 50)))
     expect(writes(pedal.sent)).toEqual([])
   })
 })
-

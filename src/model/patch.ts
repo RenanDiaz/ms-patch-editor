@@ -1,5 +1,6 @@
 import { dspShare, getEffect, THRU_ID } from './catalog'
 
+/** Effect slots of the MS-60B. The custom MS-50G OS has 6: see maxBlocksFor (catalog.ts). */
 export const MAX_BLOCKS = 4
 export const PARAMS_PER_BLOCK = 9
 export const NAME_MAX = 10
@@ -13,7 +14,7 @@ export interface Block {
 
 export interface Patch {
   name: string
-  /** 1..4 blocks, in signal order (pedal slots 1..n; maxFx = blocks.length). */
+  /** 1..4 blocks (1..6 on the custom MS-50G OS), in signal order (pedal slots 1..n; maxFx = blocks.length). */
   blocks: Block[]
 }
 
@@ -46,7 +47,7 @@ export interface SaveCheck {
   reason?: string
 }
 
-export function canSave(p: Patch): SaveCheck {
+export function canSave(p: Patch, max = MAX_BLOCKS): SaveCheck {
   const total = dspTotal(p)
   if (total > 1 + 1e-9) {
     const pct = Math.round(total * 100)
@@ -55,7 +56,7 @@ export function canSave(p: Patch): SaveCheck {
       reason: `The patch uses ~${pct}% of the DSP (estimated). The pedal can't run it and would show "DSP Full!". Change an effect for a lighter one or remove one; bypassed effects still use DSP.`,
     }
   }
-  if (p.blocks.length === 0 || p.blocks.length > MAX_BLOCKS) return { ok: false, reason: 'The chain must have 1 to 4 blocks.' }
+  if (p.blocks.length === 0 || p.blocks.length > max) return { ok: false, reason: `The chain must have 1 to ${max} blocks.` }
   return { ok: true }
 }
 
@@ -76,8 +77,8 @@ export function moveBlock(p: Patch, from: number, to: number): Patch {
 }
 
 /** Inserts a block at index `at` (default: end). No-op when the chain is full. */
-export function addBlock(p: Patch, effectId: number, at = p.blocks.length): Patch {
-  if (p.blocks.length >= MAX_BLOCKS) return p
+export function addBlock(p: Patch, effectId: number, at = p.blocks.length, max = MAX_BLOCKS): Patch {
+  if (p.blocks.length >= max) return p
   const blocks = [...p.blocks]
   blocks.splice(at, 0, newBlock(effectId))
   return withBlocks(p, blocks)
@@ -137,12 +138,12 @@ export function pasteReplace(p: Patch, i: number, b: Block): Patch {
 
 /**
  * Inserts the copied block at position `at` (0..length). A lone THRU is
- * replaced instead. With 4 blocks the chain shifts and the last block is
+ * replaced instead. With a full chain (`max` blocks) it shifts and the last block is
  * dropped (spec §12, P1).
  */
-export function pasteInsert(p: Patch, at: number, b: Block): Patch {
+export function pasteInsert(p: Patch, at: number, b: Block, max = MAX_BLOCKS): Patch {
   if (p.blocks.length === 1 && p.blocks[0].effectId === THRU_ID) return pasteReplace(p, 0, b)
   const blocks = [...p.blocks]
   blocks.splice(Math.max(0, Math.min(at, blocks.length)), 0, copyBlock(b))
-  return withBlocks(p, blocks.slice(0, MAX_BLOCKS))
+  return withBlocks(p, blocks.slice(0, max))
 }

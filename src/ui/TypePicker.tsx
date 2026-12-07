@@ -21,7 +21,9 @@ interface Props {
  */
 export function TypePicker({ title, firmware, current, dspUsedByOthers, onPick, onClose }: Props) {
   const all = useMemo(() => effectsForFirmware(firmware), [firmware])
-  const [cat, setCat] = useState<Category>(() => all.find((e) => e.id === current)?.category ?? CATEGORIES[0])
+  // Only categories with effects (the custom MS-50G OS has its amps in OD/DIST, so AMP is empty there).
+  const cats = useMemo(() => CATEGORIES.filter((c) => all.some((e) => e.category === c)), [all])
+  const [cat, setCat] = useState<Category>(() => all.find((e) => e.id === current)?.category ?? cats[0])
   const [query, setQuery] = useState('')
   const ref = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
@@ -61,7 +63,7 @@ export function TypePicker({ title, firmware, current, dspUsedByOthers, onPick, 
         aria-label="Search effects"
       />
       <nav className={`tabs ${q ? 'inactive' : ''}`} role="tablist" aria-label="Categories">
-        {CATEGORIES.map((c) => (
+        {cats.map((c) => (
           <button
             key={c}
             role="tab"
