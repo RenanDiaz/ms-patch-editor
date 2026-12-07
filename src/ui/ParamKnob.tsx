@@ -67,11 +67,23 @@ export function ParamKnob({ def, raw, firmware, device, help, onChange }: ParamP
   }
 
   if (kind === 'list') {
+    // A value the list does not have (e.g. set on the pedal): shown as is ("? (6)"), never as the first entry.
+    const unlisted = scale.toRaw(pos) !== raw
     return (
       <div className={`param ${changed ? 'changed' : ''}`}>
         <ParamName name={def.name} help={help} />
         <div className="param-control">
-          <select className="param-select" aria-label={`${def.name} (list)`} value={pos} onChange={(e) => setPos(Number(e.target.value))}>
+          <select
+            className="param-select"
+            aria-label={`${def.name} (list)`}
+            value={unlisted ? -1 : pos}
+            onChange={(e) => setPos(Number(e.target.value))}
+          >
+            {unlisted && (
+              <option value={-1} disabled>
+                {label}
+              </option>
+            )}
             {Array.from({ length: scale.steps }, (_, p) => (
               <option key={p} value={p}>
                 {scale.label(scale.toRaw(p))}

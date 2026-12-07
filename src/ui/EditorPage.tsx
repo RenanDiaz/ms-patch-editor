@@ -46,7 +46,7 @@ import { ParamKnob } from './ParamKnob'
 import { paramDisplay } from './paramDisplay'
 import { paramScale } from './paramControl'
 import { TypePicker } from './TypePicker'
-import { usePedalSync } from './usePedalSync'
+import { chainLengthText, OS50G_CHAIN, usePedalSync } from './usePedalSync'
 import '@fontsource/big-shoulders-display/600'
 import '@fontsource/big-shoulders-display/700'
 import '@fontsource/big-shoulders-display/800'
@@ -74,7 +74,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const [state, dispatch] = useReducer(bankReducer, undefined, initial)
-  /** The connected firmware is one the editor only reads (custom MS-50G OS): no Save, Live, copy/swap or restore. */
+  /** Custom MS-50G OS: Save only (validated sequence); no Live, copy/swap or restore yet. */
   const writeBlocked = !!pedal && pedal.variant !== 'ms60b'
   const [live, setLive] = useState(!!pedal && liveDefault && !writeBlocked)
   const [prefs, setPrefsState] = useState(readComparePrefs)
@@ -116,7 +116,10 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const changes = useMemo(() => diffPatch(slot.device, slot.working), [slot.device, slot.working])
   const changeCount = dirty ? Math.max(changes.length, 1) : 0
   const maxBlocks = maxBlocksFor(state.firmware)
-  const check = canSave(work, maxBlocks)
+  /** Custom MS-50G OS: only patches with a chain of 6 on the pedal can be saved (usePedalSync.encodeForOS50G). */
+  const chainOnPedal = pedal && slot.raw?.length === PATCH_LENGTH_OS50G ? decodePatchOS50G(slot.raw).maxFx : null
+  const baseCheck = canSave(work, maxBlocks)
+  const check = baseCheck.ok && chainOnPedal !== null && chainOnPedal !== OS50G_CHAIN ? { ok: false, reason: chainLengthText(chainOnPedal) } : baseCheck
   /** Slots the pedal marked "DSP full" (146-byte patches, byte 129). Only shown while the chain is the pedal's own. */
   const dspFullBits = slot.raw?.length === PATCH_LENGTH_OS50G && patchesEqual(patch, slot.device) ? decodePatchOS50G(slot.raw).dspFull : 0
   const total = dspTotal(patch)
@@ -212,7 +215,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   }
 
   const doSave = async () => {
-    if (!dirty || !check.ok || busy || writeBlocked) return
+    if (!dirty || !check.ok || busy) return
     compareOff()
     const at = state.current
     const ok = await sync.save()
@@ -364,7 +367,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
             : notice
               ? { kind: 'ok', text: notice }
               : writeBlocked
-                ? { kind: 'quiet', text: 'Custom MS-50G OS firmware: the editor only reads this pedal for now. Edits stay here; Save, Live, copy/swap and restore are off.' }
+                ? { kind: 'quiet', text: 'Custom MS-50G OS firmware: edits stay here until you save. Save stores only after the pedal has loaded the patch exactly as sent. Live, copy/swap and restore are off.' }
               : pedal && live
                 ? { kind: 'quiet', text: 'Live: edits play on the pedal right away. Leaving a patch without saving puts its original back.' }
                 : pedal
@@ -476,8 +479,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
           <button
             className="primary save"
             onClick={() => void doSave()}
-            disabled={!dirty || !check.ok || busy || writeBlocked}
-            title={writeBlocked ? 'Saving to the custom MS-50G OS firmware is not available yet.' : !check.ok ? check.reason : `Write this patch to the pedal, in ${num} (${MOD}S)`}
+            disabled={!dirty || !check.ok || busy}
+            title={!check.ok ? check.reason : `Write this patch to the pedal, in ${num} (${MOD}S)`}
           >
             Save to {num}
             <kbd aria-hidden="true">{isMac ? '⌘S' : 'Ctrl+S'}</kbd>
@@ -987,7 +990,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
           toNum={state.pendingSwitch + 1}
           to={state.slots[state.pendingSwitch].working.name}
           count={changeCount}
-          canSave={check.ok && !writeBlocked}
+          canSave={check.ok}
           reason={check.reason}
           onChoice={(choice) => {
             if (choice === 'save' && pedal) {

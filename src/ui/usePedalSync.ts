@@ -4,6 +4,7 @@ import { patchFromDevice } from '../model/fromDevice'
 import { liveMessages, toEncodable } from '../model/liveDiff'
 import { patchesEqual, type Patch } from '../model/patch'
 import { encodePatch60B } from '../protocol/patch60b'
+import { decodePatchOS50G, encodePatchOS50G } from '../protocol/patchOS50G'
 import { WrongPatchError, type PedalSession } from '../protocol/pedalSession'
 import { diffOffsets } from '../protocol/s3'
 import type { BankCapture } from '../protocol/scanBank'
@@ -334,11 +335,22 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
     await enqueue(`Saving to ${String(stateRef.current.current + 1).padStart(2, '0')}…`, async () => {
       setError(null)
       const s = stateRef.current.slots[index]
-      if (pedal.variant !== 'ms60b') throw new Error('Saving to the custom MS-50G OS firmware is not available yet. Nothing was sent.')
       if (!s.raw) throw new Error('No bytes were read from the pedal for this patch.')
       const back = pedal.activeProgram
-      const bytes = encodePatch60B(s.raw, toEncodable(s.working))
-      const r = await pedal.save(index, bytes)
+      let r: { readBack: number[]; diff: number[] }
+      if (pedal.variant === 'os50g') {
+        const bytes = encodeForOS50G(s.raw, s.working)
+        const w = await pedal.saveOS50G(index, bytes, s.raw)
+        if (!w.stored) {
+          throw new Error(
+            `The pedal changed the patch it got (bytes ${w.diff.join(', ')}), so it was not saved. ` +
+              (w.restored ? `Patch ${index + 1} on the pedal is as it was.` : `Putting the original back could not be confirmed: check patch ${index + 1} on the pedal.`),
+          )
+        }
+        r = w
+      } else {
+        r = await pedal.save(index, encodePatch60B(s.raw, toEncodable(s.working)))
+      }
       if (r.diff.length) throw new Error(`Saved, but reading it back differs at bytes ${r.diff.join(', ')}.`)
       const patch = patchFromDevice(r.readBack)
       act({ type: 'loadSlot', index, patch, raw: r.readBack, mode: 'replace' })
@@ -448,3 +460,28 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
 
   return { pedalProgram, conflict, resolveConflict, revert, save, busy, error, pending, restorePending, dismissPending, backupBank, restoreBank }
 }
+
+/**
+ * 146-byte patch for the custom MS-50G OS, encoded over the bytes read from the
+ * slot. Only patches whose chain on the pedal is 6 long: the case validated by
+ * ms-tests (all its writes use 6, padded with THRU), and the 8 real patches with a
+ * chain of 6 re-encode byte for byte. Shorter chains keep old data in the slots
+ * after the chain, which the encoder would overwrite with THRU; writing them, or
+ * changing the chain length, is not tested on the pedal.
+ */
+export function encodeForOS50G(raw: ArrayLike<number>, working: Patch): Uint8Array {
+  const n = decodePatchOS50G(raw).maxFx
+  if (n !== OS50G_CHAIN) throw new Error(chainLengthText(n))
+  const effects = Array.from({ length: n }, (_, i) => {
+    const b = working.blocks[i]
+    return b ? { on: b.on, id: b.effectId, params: b.params } : { on: true, id: 0, params: [] }
+  })
+  return encodePatchOS50G(raw, effects, working.name)
+}
+
+/** Chain length the editor writes on the custom MS-50G OS. */
+export const OS50G_CHAIN = 6
+
+export const chainLengthText = (n: number) =>
+  `On the pedal this patch has a chain of ${n} slot${n === 1 ? '' : 's'}. The editor saves only patches with a chain of ${OS50G_CHAIN} on the custom MS-50G OS for now (other lengths are not tested). Use a patch with ${OS50G_CHAIN} slots.`
+

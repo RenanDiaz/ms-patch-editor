@@ -11,7 +11,8 @@ import { withApprovedWrites } from '../transport/approvedWrites'
 import { readOnly } from '../transport/readOnlyGuard'
 import { parseParamEdit, parseProgramChange, programChange, requestCurrentProgram, requestPatch, type ParamEditEvent } from './messages'
 import { isPatchData60B } from './patch60b'
-import { canWrite, isPatchDataFor, UnsupportedFirmwareError, variantLabel, type PedalVariant } from './variant'
+import { canSave, canWrite, isPatchDataFor, isPatchDataOS50G, UnsupportedFirmwareError, variantLabel, type PedalVariant } from './variant'
+import { saveApprovalOS50G, writeSlotOS50G, type WriteResultOS50G, type WriteTimingOS50G } from './writeOS50G'
 
 export { UnsupportedFirmwareError }
 import { MidiSession, writeApproval, writeSlot, type SessionOptions, type WriteResult } from './s3'
@@ -103,8 +104,8 @@ export class PedalSession {
   }
 
   /** Throws unless the scanned firmware is one the app writes to (factory MS-60B, 105-byte patches). */
-  private assertWritable() {
-    if (canWrite(this.variant)) return
+  private assertWritable(allowed: (v: PedalVariant | null) => boolean = canWrite) {
+    if (allowed(this.variant)) return
     throw new UnsupportedFirmwareError(
       this.variant
         ? `This pedal is an ${variantLabel(this.variant, this.version)}. The editor cannot write to it yet: nothing was sent.`
@@ -203,13 +204,32 @@ export class PedalSession {
     })
   }
 
-  /** Save: C0 slot, 0x28, 0x32, ack, read back from memory (writeSlot, S3). The pedal ends on `slot`. */
+  /** Save: C0 slot, 0x28, 0x32, ack, read back from memory (writeSlot, S3). The pedal ends on `slot`. Factory MS-60B only. */
   save(slot: number, bytes: ArrayLike<number>): Promise<WriteResult> {
     return this.exclusive(async () => {
       this.assertWritable()
+      if (!isPatchData60B(bytes)) throw new UnsupportedFirmwareError('Not a 105-byte MS-60B patch: nothing was sent.')
       const r = await writeSlot({ transport: this.raw, log: this.log, t0: this.t0, opts: this.opts }, slot, bytes, writeApproval(slot, bytes, `Guardar en la ranura ${slot + 1}`))
       this.activeProgram = slot
       return r
+    })
+  }
+
+  /**
+   * Save on the custom MS-50G OS (writeOS50G.ts): C0 slot, wait, 0x28, poll 0x29
+   * until identical, then 0x32 and read back; if the pedal changed what it got,
+   * no 0x32 and `original` goes back to the edit buffer. The pedal ends on `slot`.
+   */
+  saveOS50G(slot: number, bytes: ArrayLike<number>, original: ArrayLike<number>, timing?: WriteTimingOS50G): Promise<WriteResultOS50G> {
+    return this.exclusive(async () => {
+      this.assertWritable((v) => v === 'os50g' && canSave(v))
+      if (!isPatchDataOS50G(bytes) || !isPatchDataOS50G(original)) throw new UnsupportedFirmwareError('Not a 146-byte patch: nothing was sent.')
+      const ctx = { transport: this.raw, log: this.log, t0: this.t0, opts: this.opts }
+      try {
+        return await writeSlotOS50G(ctx, slot, bytes, original, saveApprovalOS50G(slot, bytes, `Save to patch ${slot + 1}`), timing)
+      } finally {
+        this.activeProgram = slot
+      }
     })
   }
 

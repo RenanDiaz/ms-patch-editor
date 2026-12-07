@@ -15,10 +15,15 @@
  */
 import { PATCH_SLOTS } from './messages'
 import { DEVICE_ID_60B, isPatchData60B } from './patch60b'
+import { isPatchDataOS50G } from './variant'
 
-/** Send Patch: F0 52 00 5F 28 … F7 (105 bytes) → edit buffer of the current program. Not persisted by itself. */
+/**
+ * Send Patch: F0 52 00 5F 28 … F7 → edit buffer of the current program.
+ * 105 bytes (factory MS-60B) or 146 bytes (custom MS-50G OS, ms-tests shared/README.md §2).
+ * Which length suits the connected pedal is checked by PedalSession before any write.
+ */
 export function sendPatch(patch: ArrayLike<number>): Uint8Array {
-  if (!isPatchData60B(patch)) throw new RangeError('not a 105-byte MS-60B patch message')
+  if (!isPatchData60B(patch) && !isPatchDataOS50G(patch)) throw new RangeError('not a 105- or 146-byte patch message')
   return Uint8Array.from(patch)
 }
 
@@ -43,7 +48,7 @@ export function parameterEdit(effect: number, param: number, value: number): Uin
 
 /** The only write messages an approval may contain. */
 export function isKnownWriteMessage(msg: ArrayLike<number>): boolean {
-  if (isPatchData60B(msg)) return true
+  if (isPatchData60B(msg) || isPatchDataOS50G(msg)) return true
   if (msg.length === 10 && msg[4] === 0x31) {
     try {
       const m = parameterEdit(msg[5], msg[6], msg[7] + (msg[8] << 7))

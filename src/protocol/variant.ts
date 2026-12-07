@@ -41,8 +41,11 @@ export function isPatchDataOS50G(msg: ArrayLike<number>): boolean {
 export const isPatchDataFor = (v: PedalVariant): ((msg: ArrayLike<number>) => boolean) =>
   v === 'os50g' ? isPatchDataOS50G : isPatchData60B
 
-/** The app writes only to the factory firmware until the 146-byte format is supported. */
+/** Live listening, restore, copy/swap and restore-on-close: factory firmware only (not tested on the custom OS). */
 export const canWrite = (v: PedalVariant | null): boolean => v === 'ms60b'
+
+/** Save: both. On the custom OS only with the validated sequence (writeOS50G.ts). */
+export const canSave = (v: PedalVariant | null): boolean => v === 'ms60b' || v === 'os50g'
 
 /** Text for the user when a pedal variant cannot be edited yet. */
 export function variantLabel(v: PedalVariant, version: string): string {

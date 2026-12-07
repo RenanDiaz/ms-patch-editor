@@ -14,14 +14,20 @@ const bytes = (h: string) => h.split(' ').map((x) => parseInt(x, 16))
  * - Store 0x32 keeps the buffer in slot pp and answers F0 52 00 5F 00 00 F7.
  * `pedalSends` helpers simulate what the user does on the pedal. A model, not the pedal.
  * With `firmware: 'os50g'` it starts from the real 3.10 capture (146-byte patches) and
- * models only reads and 0x28/0x32 as buffer/memory changes (no 0x31).
+ * models only reads and 0x28/0x32 as buffer/memory changes (no 0x31). Its options:
+ * `loadPolls` = how many 0x29 requests after a 0x28 still answer the old buffer (the OS
+ * loads effects from flash, ms-tests LOG 3.2a); `rewrite` = what the pedal makes of a
+ * received patch (e.g. it corrects a CAB byte, LOG 3.2e).
  */
-export function fakePedal(opts: { current?: number; firmware?: 'ms60b' | 'os50g' } = {}) {
+export function fakePedal(
+  opts: { current?: number; firmware?: 'ms60b' | 'os50g'; loadPolls?: number; rewrite?: (b: number[]) => number[] } = {},
+) {
   const custom = opts.firmware === 'os50g'
   const identity = custom ? bytes(os50g.identityHex) : bytes(cap.log.find((l) => l.dir === 'in' && l.hex.startsWith('f0 7e'))!.hex)
   const memory = (custom ? os50g.patches : cap.patches).map(bytes)
   let program = opts.current ?? (custom ? os50g.originalProgram : cap.originalProgram)
   let buffer = memory[program].slice()
+  let loading: { left: number; old: number[] } | null = null
   const sent: number[][] = []
   const listeners = new Set<(m: MidiMessage) => void>()
   const deliver = (b: number[]) => listeners.forEach((l) => l(Uint8Array.from(b)))
@@ -42,8 +48,13 @@ export function fakePedal(opts: { current?: number; firmware?: 'ms60b' | 'os50g'
         reply([0xb0, 0x20, 0])
         reply([0xc0, program])
       } else if (b[0] === 0xc0) leaveTo(b[1])
-      else if (hex === 'f052005f29f7') reply(buffer.slice())
-      else if (b[4] === 0x28) buffer = b
+      else if (hex === 'f052005f29f7') {
+        if (loading && loading.left-- > 0) reply(loading.old.slice())
+        else reply(buffer.slice())
+      } else if (b[4] === 0x28) {
+        loading = opts.loadPolls ? { left: opts.loadPolls, old: buffer.slice() } : null
+        buffer = opts.rewrite ? opts.rewrite(b.slice()) : b
+      }
       else if (b[4] === 0x31 && b[5] < 3 && b[6] >= 2 && !custom) {
         const d = decodePatch60B(buffer)
         const effects = d.effects.slice(0, d.maxFx).map((e, i) =>

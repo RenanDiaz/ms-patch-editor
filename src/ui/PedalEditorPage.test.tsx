@@ -446,8 +446,7 @@ describe('compare with the saved version (simulated pedal, spec P5)', () => {
 })
 
 describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
-  it('opens the editor with 6 blocks, read only: Save, Live, copy/swap and restore off; editing writes nothing', async () => {
-    const pedal = fakePedal({ firmware: 'os50g' })
+  const open = async (pedal: ReturnType<typeof fakePedal>) => {
     render(
       <PedalEditorPage
         sessionOptions={fast}
@@ -456,22 +455,49 @@ describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
     await screen.findByText(/MS-60B · firmware 3.10 · custom MS-50G OS · USB/)
-    expect(screen.getByText(/the editor only reads this pedal for now/)).toBeTruthy()
-    const chain = screen.getByRole('region', { name: 'Effect chain' })
-    expect(chain.querySelectorAll(':scope > .blk').length).toBe(6)
-    expect((screen.getByRole('button', { name: /Live/ }) as HTMLButtonElement).disabled).toBe(true)
-
-    // Edit a knob, then try Save (button and shortcut): nothing is written.
-    const knob = within(chain).queryAllByRole('slider')[0] ?? screen.getAllByRole('slider')[0]
-    fireEvent.keyDown(knob, { key: 'ArrowUp' })
+    pedal.sent.length = 0
+  }
+  const saveButton = () => screen.getAllByRole('button').find((b) => b.textContent?.trim().startsWith('Save'))! as HTMLButtonElement
+  const editFirstKnob = async () => {
+    fireEvent.keyDown(screen.getAllByRole('slider')[0], { key: 'ArrowUp' })
     await screen.findByText(/1 unsaved change/)
-    const save = screen.getAllByRole('button').find((b) => b.textContent?.trim().startsWith('Save'))! as HTMLButtonElement
-    expect(save.disabled).toBe(true)
-    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+  }
+
+  it('opens with 6 blocks; Live, copy/swap and restore are off', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    await open(pedal)
+    expect(screen.getByRole('region', { name: 'Effect chain' }).querySelectorAll(':scope > .blk').length).toBe(6)
+    expect((screen.getByRole('button', { name: /Live/ }) as HTMLButtonElement).disabled).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: /Bank/ }))
     for (const name of [/Copy this patch to/, /Swap this patch with/, /Restore bank from file/]) {
       expect((screen.getByRole('menuitem', { name }) as HTMLButtonElement).disabled).toBe(true)
     }
+    await editFirstKnob()
+    await act(async () => new Promise((r) => setTimeout(r, 50)))
+    expect(writes(pedal.sent)).toEqual([]) // no live writes
+  })
+
+  it('Save on a patch with a chain of 6: 0x28, waits for the edit buffer, 0x32, read back', async () => {
+    const pedal = fakePedal({ firmware: 'os50g', loadPolls: 1 }) // starts on patch 34, chain of 6
+    await open(pedal)
+    await editFirstKnob()
+    expect(saveButton().disabled).toBe(false)
+    fireEvent.click(saveButton())
+    await screen.findByText(/Saved to 34 ✓/)
+    const w = writes(pedal.sent)
+    expect(w.map((m) => m[4])).toEqual([0x28, 0x32])
+    expect(w[0].length).toBe(146)
+    expect(pedal.memory[33]).toEqual(w[0])
+    expect(screen.getByText(/No unsaved changes/)).toBeTruthy()
+  })
+
+  it('Save is blocked on a patch whose chain on the pedal is not 6', async () => {
+    const pedal = fakePedal({ firmware: 'os50g', current: 1 }) // patch 2: Ba GEQ, chain of 1
+    await open(pedal)
+    await editFirstKnob()
+    expect(saveButton().disabled).toBe(true)
+    expect(screen.getByText(/has a chain of 1 slot\./)).toBeTruthy()
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
     await act(async () => new Promise((r) => setTimeout(r, 50)))
     expect(writes(pedal.sent)).toEqual([])
   })
