@@ -11,6 +11,9 @@ import { withApprovedWrites } from '../transport/approvedWrites'
 import { readOnly } from '../transport/readOnlyGuard'
 import { parseParamEdit, parseProgramChange, programChange, requestCurrentProgram, requestPatch, type ParamEditEvent } from './messages'
 import { isPatchData60B } from './patch60b'
+import { canWrite, isPatchDataFor, UnsupportedFirmwareError, variantLabel, type PedalVariant } from './variant'
+
+export { UnsupportedFirmwareError }
 import { MidiSession, writeApproval, writeSlot, type SessionOptions, type WriteResult } from './s3'
 import { scanBank, type BankCapture, type LogEntry, type ScanOptions } from './scanBank'
 
@@ -58,6 +61,9 @@ export class PedalSession {
   readonly log: LogEntry[] = []
   /** Pedal's active patch as last known (scan start, our own Program Changes, or the pedal's C0). */
   activeProgram: number | null = null
+  /** Firmware family seen by the last scan; null until then. Writes need 'ms60b' (shared/README.md §7). */
+  variant: PedalVariant | null = null
+  private version = ''
 
   private readonly opts: SessionOptions & Pick<ScanOptions, 'gapMs' | 'timeoutMs' | 'sleep'>
 
@@ -96,6 +102,16 @@ export class PedalSession {
     return () => this.listeners.delete(l)
   }
 
+  /** Throws unless the scanned firmware is one the app writes to (factory MS-60B, 105-byte patches). */
+  private assertWritable() {
+    if (canWrite(this.variant)) return
+    throw new UnsupportedFirmwareError(
+      this.variant
+        ? `This pedal is an ${variantLabel(this.variant, this.version)}. The editor cannot write to it yet: nothing was sent.`
+        : 'The pedal has not been read yet: nothing was sent.',
+    )
+  }
+
   /** Runs operations one at a time; pedal events are ignored while one runs. */
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
     const run = async () => {
@@ -120,6 +136,8 @@ export class PedalSession {
       const cap = await scanBank(this.io, { ...this.opts, onProgress })
       this.log.push(...cap.log)
       this.activeProgram = cap.originalProgram
+      this.variant = cap.variant
+      this.version = cap.identity.version
       return cap
     })
   }
@@ -131,7 +149,7 @@ export class PedalSession {
       const back = this.activeProgram
       try {
         if (back !== slot) await s.send(programChange(slot))
-        return Array.from(await s.request(requestPatch(), isPatchData60B, `patch ${slot + 1}`))
+        return Array.from(await s.request(requestPatch(), this.variant ? isPatchDataFor(this.variant) : isPatchData60B, `patch ${slot + 1}`))
       } finally {
         if (back !== null && back !== slot) await s.send(programChange(back)).catch(() => undefined)
         s.close()
@@ -160,6 +178,7 @@ export class PedalSession {
   sendLive(slot: number, messages: readonly Uint8Array[], label = 'Live'): Promise<void> {
     if (messages.length === 0) return Promise.resolve()
     return this.exclusive(async () => {
+      this.assertWritable()
       // The edit buffer belongs to whatever patch the pedal is on: confirm it is `slot` first.
       const check = new MidiSession(this.io, this.log, this.t0, this.opts)
       let now: number
@@ -187,6 +206,7 @@ export class PedalSession {
   /** Save: C0 slot, 0x28, 0x32, ack, read back from memory (writeSlot, S3). The pedal ends on `slot`. */
   save(slot: number, bytes: ArrayLike<number>): Promise<WriteResult> {
     return this.exclusive(async () => {
+      this.assertWritable()
       const r = await writeSlot({ transport: this.raw, log: this.log, t0: this.t0, opts: this.opts }, slot, bytes, writeApproval(slot, bytes, `Guardar en la ranura ${slot + 1}`))
       this.activeProgram = slot
       return r
@@ -198,7 +218,7 @@ export class PedalSession {
    * when the page is closing (no awaiting possible). Not verified.
    */
   emergencyRestore(slot: number, bytes: ArrayLike<number>) {
-    if (this.closed || this.activeProgram !== slot) return
+    if (this.closed || this.activeProgram !== slot || !canWrite(this.variant)) return
     const m = Uint8Array.from(bytes)
     withApprovedWrites(this.raw, { label: 'Restore on close', writes: [m] }).send(m)
   }

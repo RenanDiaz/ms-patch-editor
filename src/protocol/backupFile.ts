@@ -1,11 +1,13 @@
 /*
  * Bank backup file: the same "ms60b-capture/1" JSON written by the S1 and S3
  * pages, so any of those files can be restored. Raw 105-byte messages as hex.
+ * Backups of the OS50G firmware (146-byte patches) can be written but not restored yet.
  */
 import type { IdentityReply } from './messages'
 import { PATCH_SLOTS } from './messages'
 import { findEffect } from './describe'
 import { decodePatch60B } from './patch60b'
+import { isPatchDataOS50G } from './variant'
 
 export const BACKUP_FORMAT = 'ms60b-capture/1'
 
@@ -47,6 +49,9 @@ export function parseBackupJson(text: string): BankBackup {
   if (!Array.isArray(j.patches) || j.patches.length !== PATCH_SLOTS) throw new BackupFileError(`it must have ${PATCH_SLOTS} patches`)
   const patches = j.patches.map((h, i) => {
     const bytes = typeof h === 'string' ? h.trim().split(/\s+/).map((x) => parseInt(x, 16)) : []
+    if (isPatchDataOS50G(bytes)) {
+      throw new BackupFileError('it is a backup of the custom MS-50G OS firmware (146-byte patches), which the editor cannot restore yet')
+    }
     try {
       decodePatch60B(bytes)
     } catch {

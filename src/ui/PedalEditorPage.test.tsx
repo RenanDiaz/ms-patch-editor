@@ -444,3 +444,20 @@ describe('compare with the saved version (simulated pedal, spec P5)', () => {
     expect(compareBtn()).toHaveAttribute('aria-pressed', 'false')
   })
 })
+
+describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
+  it('reads, says it cannot edit it yet, offers a backup and writes nothing', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    render(
+      <PedalEditorPage
+        sessionOptions={fast}
+        connect={async () => ({ transport: pedal.transport, inputName: 'ZOOM MS Series', outputName: 'ZOOM MS Series' })}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    expect(await screen.findByText(/custom MS-50G OS \(firmware 3\.10, 6 effects per patch\)/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Download a read-only backup' })).toBeTruthy()
+    expect(writes(pedal.sent)).toEqual([])
+  })
+})
+
