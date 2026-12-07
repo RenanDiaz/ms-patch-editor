@@ -4,11 +4,12 @@
  *  1. decode every case → the same `decoded` values;
  *  2. encode every 'patchfmt.encode' case on its base → the same bytes;
  *  3. rebuild the pedal cases (build 2b9, maxfx 6) from their values on a wiped
- *     base → the same bytes, except the DSP-full byte (set by the pedal).
+ *     base → the same bytes, except the DSP-full byte (set by the pedal);
+ *  4. effects.json: the 12 bass amps have a complete cabinet, OrangeLim has no params.
  * Golden file copied by scripts/gen-effects-os50g.mjs; do not edit it here.
  */
 import { describe, expect, it } from 'vitest'
-import { EFFECTS_OS50G } from '../effectsOS50G.generated'
+import { CAB60_TO_NAME, EFFECTS_OS50G } from '../effectsOS50G.generated'
 import {
   BITS_OS50G,
   byteSpans,
@@ -18,6 +19,7 @@ import {
   FLAG_BYTE_OS50G,
   NAME_OFFSETS_OS50G,
   PatchEncodeErrorOS50G,
+  slotBytes,
 } from '../patchOS50G'
 import bank from '../__fixtures__/os50g-bank-2026-12-06-fw3.10.json'
 import golden from './os50g-patch146-golden.json'
@@ -88,6 +90,33 @@ describe('effect table and encoder guards', () => {
     expect(EFFECTS_OS50G.length).toBe(141)
     expect(new Set(EFFECTS_OS50G.map((e) => e.id)).size).toBe(141)
     expect(EFFECTS_OS50G.filter((e) => e.retagged).length).toBe(26)
+  })
+
+  it('4. the 12 bass amps have a complete cabinet; OrangeLim is the only effect without params (as SharedGolden.test_effects_cab_and_params)', () => {
+    const withCab = EFFECTS_OS50G.filter((e) => e.cab)
+    expect(withCab.length).toBe(12)
+    const index = withCab.filter((e) => e.cab!.encoding === 'index')
+    expect(index.map((e) => e.name).sort()).toEqual(['Ag Amp', 'B-Man', 'HRT3500', 'Mark B', 'SVT', 'acoustic'])
+    index.forEach((e) => {
+      const names = (e.cab as { names: string[] }).names
+      expect(names.length).toBe(13)
+      expect(new Set(names).size).toBe(13)
+      expect(e.params[7].max).toBe(12)
+      expect(e.encode.cabIndex).toBe(true)
+    })
+    const byValue = withCab.filter((e) => e.cab!.encoding === 'ms60b-value')
+    expect(byValue.map((e) => e.name).sort()).toEqual(['Flip Top', 'G-Krueger', 'Heaven', 'Monotone', 'SMR', 'SuperB'])
+    byValue.forEach((e) => {
+      expect((e.cab as { namesByValue: Record<number, string> }).namesByValue).toEqual(CAB60_TO_NAME)
+      expect(e.encode.cabIndex).toBe(false)
+    })
+    expect(EFFECTS_OS50G.filter((e) => e.params.length === 0).map((e) => e.name)).toEqual(['OrangeLim'])
+  })
+
+  it('OrangeLim (nparams null, as 9 in patchfmt) always gets CAB byte 0', () => {
+    const o = EFFECTS_OS50G.find((e) => e.name === 'OrangeLim')!
+    expect(o.encode.nparams).toBeNull()
+    expect(slotBytes(o.id, [0, 0, 0, 0, 0, 0, 0, 5, 0], o.encode)).toEqual([o.encode.flags * 2, 0])
   })
 
   it('refuses a chain length different from the base, unknown ids, guitar amps and bad names', () => {

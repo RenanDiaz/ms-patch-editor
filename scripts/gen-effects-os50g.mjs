@@ -21,6 +21,14 @@ const effectsText = readFileSync(join(dir, 'effects.json'))
 const src = JSON.parse(effectsText)
 if (src.format !== 'ms60b-os50g-effects/1') throw new Error(`unexpected effects format ${src.format}`)
 
+function convertCab(c, name) {
+  if (c.encoding === 'index' && Array.isArray(c.names) && c.names.length) return { encoding: 'index', names: c.names }
+  if (c.encoding === 'ms60b-value' && c.names_by_value) {
+    return { encoding: 'ms60b-value', namesByValue: Object.fromEntries(Object.entries(c.names_by_value).map(([k, v]) => [Number(k), v])) }
+  }
+  throw new Error(`unexpected cab in ${name}: ${JSON.stringify(c)}`)
+}
+
 const out = src.effects.map((e) => {
   const known = ['patch_id', 'type', 'id16', 'name', 'category', 'flst', 'file', 'origin', 'retagged', 'ms60b', 'encode', 'dsp_g200kg', 'params', 'cab']
   for (const k of Object.keys(e)) if (!known.includes(k)) throw new Error(`unknown field ${k} in ${e.name}`)
@@ -39,7 +47,7 @@ const out = src.effects.map((e) => {
       for (const k of Object.keys(p)) if (!['name', 'max', 'default', 'values'].includes(k)) throw new Error(`unknown param field ${k} in ${e.name}`)
       return p.values ? { name: p.name, max: p.max, def: p.default, values: p.values } : { name: p.name, max: p.max, def: p.default }
     }),
-    cab: e.cab ? { encoding: e.cab.encoding, names: e.cab.names ?? null } : null,
+    cab: e.cab ? convertCab(e.cab, e.name) : null,
   }
 })
 

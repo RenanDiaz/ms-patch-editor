@@ -42,7 +42,11 @@ export interface EffectDefOS50G {
   encode: { flags: number; amp: boolean; cabIndex: boolean; nparams: number | null }
   dsp: number
   params: { name: string; max: number; def: number; values?: number[] }[]
-  cab: { encoding: string; names: string[] | null } | null
+  /**
+   * Cabinet parameter (param 8) of the 12 bass amps: 'index' = 0..12 into `names`
+   * (B1Xon amps; Acoustic has its own order); 'ms60b-value' = the factory 60B values 16…192.
+   */
+  cab: { encoding: 'index'; names: string[] } | { encoding: 'ms60b-value'; namesByValue: Record<number, string> } | null
 }
 
 /** [byte offset, mask, shift]; shift >= 0 → left, < 0 → right. */
