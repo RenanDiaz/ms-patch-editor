@@ -46,8 +46,10 @@ const BY_60B_ID = new Map(CATALOG.map((e) => [e.id, e]))
  * Effects of the custom MS-50G OS firmware (ms-tests shared/effects.json): each
  * one is the matching MS-60B effect (names, display, help texts) with the id,
  * category and browser order the custom firmware uses. Parameter maxima and
- * defaults are the table's (checked against the installed ZDLs). The 6 B1Xon
- * amps store the cabinet as an index 0..12 into their own name list. FD Combo
+ * defaults are the table's (checked against the installed ZDLs). The 12 bass
+ * amps store the cabinet as an index 0..12 into their own name list; the 6 "_"
+ * amps of the 60B also load with a 60B-style value the pedal writes itself,
+ * offered as "<cabinet> (pedal default)" and used as their default (ms-tests LOG 4.3). FD Combo
  * (a guitar amp with no MS-60B equivalent) is left out: the encoder refuses it.
  */
 export const CATALOG_OS50G: readonly CatalogEffect[] = EFFECTS_OS50G.flatMap((o) => {
@@ -55,8 +57,18 @@ export const CATALOG_OS50G: readonly CatalogEffect[] = EFFECTS_OS50G.flatMap((o)
   if (!base) return []
   const params: ParamDef[] = base.params.map((p, i) => {
     const t = o.params[i]
-    if (i === 7 && o.cab?.encoding === 'index') return { name: p.name, def: t.def, range: { kind: 'linear', max: t.max }, disp: o.cab.names }
-    if (!t || p.range.kind === 'cab') return p
+    if (i === 7 && o.cab) {
+      const pd = o.cab.pedalDefault
+      return {
+        name: p.name,
+        // A "_" amp starts at the value the pedal writes when it loads one (LOG 4.3); which cabinet it sounds as is not verified.
+        def: pd ? pd.p8 : o.cab.defaultIndex,
+        range: { kind: 'linear', max: o.cab.names.length - 1 },
+        disp: o.cab.names,
+        ...(pd && { extraLabels: { [pd.p8]: `${pd.ms60bName} (pedal default)` } }),
+      }
+    }
+    if (!t || t.max === null || p.range.kind === 'cab') return p
     return { ...p, def: t.def, range: { kind: 'linear', max: t.max } }
   })
   return [{ ...base, id: o.id, order: o.order, minFirmware: 3, category: o.category as Category, params }]

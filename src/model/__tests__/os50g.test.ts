@@ -8,6 +8,7 @@ import { effectInfo } from '../effectInfo'
 import { patchFromDevice } from '../fromDevice'
 import { addBlock, canSave, newBlock, pasteInsert } from '../patch'
 import { paramInfo } from '../paramInfo'
+import { paramScale } from '../../ui/paramControl'
 
 const bytes = (h: string) => h.split(' ').map((x) => parseInt(x, 16))
 
@@ -43,9 +44,19 @@ describe('catalog of the custom MS-50G OS firmware', () => {
     expect(formatParam(ac.params[7], 1, 3.1)).toBe('B-Man')
   })
 
-  it('60B "_" amps keep the 16…192 cabinet values', () => {
+  it('60B "_" amps: CAB is an index too, plus the pedal default (value 64 for SMR), offered last and used as default', () => {
     const smr = CATALOG_OS50G.find((e) => e.name === 'SMR')!
-    expect(smr.params[7].range.kind).toBe('cab')
+    const cab = smr.params[7]
+    expect(cab.range).toEqual({ kind: 'linear', max: 12 })
+    expect(cab.def).toBe(64)
+    expect(formatParam(cab, 64, 3.1)).toBe('SMR (pedal default)')
+    expect(formatParam(cab, 4, 3.1)).toBe((cab.disp as string[])[4])
+    const scale = paramScale(cab, 3.1)
+    expect(scale.steps).toBe(14)
+    expect(scale.toRaw(13)).toBe(64)
+    expect(scale.toPos(64)).toBe(13)
+    expect(scale.toPos(6)).toBe(6)
+    expect(newBlock(smr.id).params[7]).toBe(64)
   })
 })
 

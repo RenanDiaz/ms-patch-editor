@@ -5,7 +5,7 @@
  *  2. encode every 'patchfmt.encode' case on its base → the same bytes;
  *  3. rebuild the pedal cases (build 2b9, maxfx 6) from their values on a wiped
  *     base → the same bytes, except the DSP-full byte (set by the pedal);
- *  4. effects.json: the 12 bass amps have a complete cabinet, OrangeLim has no params.
+ *  4. effects.json: every bass amp's CAB is an index into 13 cabinets, OrangeLim has no params.
  * Golden file copied by scripts/gen-effects-os50g.mjs; do not edit it here.
  */
 import { describe, expect, it } from 'vitest'
@@ -23,6 +23,7 @@ import {
 } from '../patchOS50G'
 import bank from '../__fixtures__/os50g-bank-2026-12-06-fw3.10.json'
 import golden from './os50g-patch146-golden.json'
+import cabIndex from '../__fixtures__/os50g-cab-index-2026-12-06-fw3.10.json'
 
 type Case = (typeof golden.cases)[number]
 const bytes = (h: string) => h.split(' ').map((x) => parseInt(x, 16))
@@ -92,25 +93,35 @@ describe('effect table and encoder guards', () => {
     expect(EFFECTS_OS50G.filter((e) => e.retagged).length).toBe(26)
   })
 
-  it('4. the 12 bass amps have a complete cabinet; OrangeLim is the only effect without params (as SharedGolden.test_effects_cab_and_params)', () => {
-    const withCab = EFFECTS_OS50G.filter((e) => e.cab)
-    expect(withCab.length).toBe(12)
-    const index = withCab.filter((e) => e.cab!.encoding === 'index')
-    expect(index.map((e) => e.name).sort()).toEqual(['Ag Amp', 'B-Man', 'HRT3500', 'Mark B', 'SVT', 'acoustic'])
-    index.forEach((e) => {
-      const names = (e.cab as { names: string[] }).names
-      expect(names.length).toBe(13)
-      expect(new Set(names).size).toBe(13)
-      expect(e.params[7].max).toBe(12)
-      expect(e.encode.cabIndex).toBe(true)
+  it('4. every bass amp has its CAB as an index into 13 cabinets; the 60B "_" amps keep 0x51 at their pedal default; OrangeLim has no params (as SharedGolden.test_effects_cab_and_params)', () => {
+    const amps = EFFECTS_OS50G.filter((e) => e.encode.amp && e.origin !== '50G') // not FD Combo
+    expect(amps.length).toBe(12)
+    expect(EFFECTS_OS50G.filter((e) => e.cab).length).toBe(12)
+    const all = new Set(Object.values(CAB60_TO_NAME))
+    amps.forEach((e) => {
+      const cab = e.cab!
+      const keep = e.encode.cabKeep
+      expect(cab.encoding).toBe('index')
+      expect(cab.names.length).toBe(13)
+      expect(new Set(cab.names)).toEqual(all)
+      expect([e.params[7].name, e.params[7].max, e.params[7].def]).toEqual(['CAB', 12, cab.defaultIndex])
+      expect(keep !== null, e.name).toBe(e.origin === '60B')
+      if (keep) {
+        expect(keep.byte).toBe(0x51)
+        expect(cab.pedalDefault).toEqual({ p8: keep.p8, byte: keep.byte, ms60bName: CAB60_TO_NAME[keep.p8] })
+        expect(CAB60_TO_NAME[keep.p8]).toBe(cab.names[cab.defaultIndex])
+      } else expect(cab.pedalDefault).toBeNull()
     })
-    const byValue = withCab.filter((e) => e.cab!.encoding === 'ms60b-value')
-    expect(byValue.map((e) => e.name).sort()).toEqual(['Flip Top', 'G-Krueger', 'Heaven', 'Monotone', 'SMR', 'SuperB'])
-    byValue.forEach((e) => {
-      expect((e.cab as { namesByValue: Record<number, string> }).namesByValue).toEqual(CAB60_TO_NAME)
-      expect(e.encode.cabIndex).toBe(false)
-    })
+    expect(amps.filter((e) => e.encode.cabKeep).map((e) => e.name).sort()).toEqual(['Flip Top', 'G-Krueger', 'Heaven', 'Monotone', 'SMR', 'SuperB'])
     expect(EFFECTS_OS50G.filter((e) => e.params.length === 0).map((e) => e.name)).toEqual(['OrangeLim'])
+  })
+
+  it('CAB byte of a "_" amp: its byte at the pedal default, 0 for an index', () => {
+    const smr = EFFECTS_OS50G.find((e) => e.name === 'SMR')!
+    const keep = smr.encode.cabKeep!
+    const at = (p8: number) => [0, 0, 0, 0, 0, 0, 0, p8, 0]
+    expect(slotBytes(smr.id, at(keep.p8), smr.encode)[1]).toBe(0x51)
+    expect(slotBytes(smr.id, at(4), smr.encode)[1]).toBe(0)
   })
 
   it('OrangeLim (nparams null, as 9 in patchfmt) always gets CAB byte 0', () => {
@@ -143,5 +154,22 @@ describe('real 3.10 bank (50 patches read from the pedal)', () => {
       const d = decodePatchOS50G(p)
       d.effects.forEach((e, f) => expect(known.has(e.id), `patch ${i + 1} slot ${f + 1}: ${hexId(e.id)}`).toBe(true))
     })
+  })
+})
+
+describe('"_" amp with a cabinet index, read from the pedal (ms-tests LOG 4.3a)', () => {
+  const base = bytes(cabIndex.base.bytes)
+  const SELECTED = [129, 130] // the slot selected on the pedal (curFx) changes; not written by the editor
+  it.each(cabIndex.buffers.map((b) => [b.cabinet, b] as const))('Flip Top on %s: CAB byte 0; encode on the patch 43 backup gives the buffer', (_, b) => {
+    const want = bytes(b.bytes)
+    const d = decodePatchOS50G(want)
+    const flip = EFFECTS_OS50G.find((e) => e.name === 'Flip Top')!
+    expect(d.effects[1].id).toBe(flip.id)
+    expect(d.effects[1].params[7]).toBe(b.cabinet === 'SMR' ? 4 : 6)
+    expect(d.effects[1].cab).toBe(0)
+    expect([d.effects[0].params[7], d.effects[0].cab, d.effects[2].params[7], d.effects[2].cab]).toEqual([144, 0x51, 160, 0x51])
+    const out = Array.from(encodePatchOS50G(base, d.effects, d.name))
+    const diff = out.flatMap((v, i) => (v === want[i] ? [] : [i]))
+    expect(diff.every((i) => SELECTED.includes(i))).toBe(true)
   })
 })

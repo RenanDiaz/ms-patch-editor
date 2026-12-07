@@ -16,7 +16,8 @@
  *  - slot 5, param 9: the high bit is (101, 0x04, 5), not (106, 0x04, 5);
  *  - two 8-bit bytes per slot outside g200kg's spans: FLAG (= the ZDL's
  *    bass_flags × 2; if wrong the pedal leaves the effect as THRU) and CAB
- *    (rule in slotBytes below; if wrong the pedal corrects it);
+ *    (rule in slotBytes below; if wrong the pedal corrects it). g200kg's
+ *    AMP cabinet rule (0x50/0x51 by value) does not apply on this OS (LOG 4.3);
  *  - encoding always starts from 146 bytes read from the pedal and rewrites
  *    every slot, the name and FLAG/CAB; it never builds a patch from a template.
  * Test vectors: src/protocol/__tests__/os50g-patch146-golden.json (shared with ms-tests).
@@ -39,14 +40,21 @@ export interface EffectDefOS50G {
   /** The id is not the one it had on the factory MS-60B firmware. */
   retagged: boolean
   ms60bId: number | null
-  encode: { flags: number; amp: boolean; cabIndex: boolean; nparams: number | null }
+  encode: { flags: number; amp: boolean; cabKeep: { p8: number; byte: number } | null; nparams: number | null }
   dsp: number
-  params: { name: string; max: number; def: number; values?: number[] }[]
+  /** max null: a g200kg macro the table leaves unresolved (only FD Combo, a guitar amp the encoder refuses). */
+  params: { name: string; max: number | null; def: number; values?: number[] }[]
   /**
-   * Cabinet parameter (param 8) of the 12 bass amps: 'index' = 0..12 into `names`
-   * (B1Xon amps; Acoustic has its own order); 'ms60b-value' = the factory 60B values 16…192.
+   * Cabinet parameter (param 8) of the 12 bass amps: an index 0..12 into `names`
+   * (Acoustic has its own order). `pedalDefault`: the 6 "_" amps of the 60B load with a
+   * 60B-style value (> 12) and CAB byte 0x51, which the pedal keeps (ms-tests LOG 4.3).
    */
-  cab: { encoding: 'index'; names: string[] } | { encoding: 'ms60b-value'; namesByValue: Record<number, string> } | null
+  cab: {
+    encoding: 'index'
+    names: string[]
+    defaultIndex: number
+    pedalDefault: { p8: number; byte: number; ms60bName: string } | null
+  } | null
 }
 
 /** [byte offset, mask, shift]; shift >= 0 → left, < 0 → right. */
@@ -143,8 +151,6 @@ const DSP_OFFSET = 129
 /** Per-slot 8-bit bytes outside BITS (shared/README.md §3). */
 export const FLAG_BYTE_OS50G = [8, 28, 49, 70, 90, 111] as const
 export const CAB_BYTE_OS50G = [23, 43, 64, 84, 105, 126] as const
-/** CAB values that give CAB byte 0x50 (g200kg MakeBin, js/apatch.js:270-279). */
-const CAB_50 = new Set([16, 32, 48, 96, 112, 192])
 const GUITAR_AMP_TYPE = 4
 
 export interface DecodedEffectOS50G {
@@ -246,15 +252,10 @@ export function slotBytes(id: number, params: readonly number[], info: EncodeInf
   if (!id) return [0, 0]
   if (!info) throw new PatchEncodeErrorOS50G(`unknown effect id 0x${id.toString(16).padStart(8, '0')}`)
   const p8 = params[7] ?? 0
-  const cab = info.amp
-    ? info.cabIndex || p8 === 0
-      ? 0
-      : CAB_50.has(p8)
-        ? 0x50
-        : 0x51
-    : (info.nparams || 9) < 8 && p8
-      ? 0x40
-      : 0
+  // Amps: P8 is a cabinet index → 0 (checked on the pedal for B1Xon and "_" amps, LOG 4.3/4.3a);
+  // the "_" amps' own default (cabKeep.p8) keeps the byte the pedal writes (0x51).
+  const keep = info.cabKeep
+  const cab = info.amp ? (keep && p8 === keep.p8 ? keep.byte : 0) : (info.nparams || 9) < 8 && p8 ? 0x40 : 0
   return [(info.flags << 1) & 0xff, cab]
 }
 

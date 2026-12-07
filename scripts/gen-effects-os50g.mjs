@@ -19,17 +19,23 @@ const sha = (b) => createHash('sha256').update(b).digest('hex')
 
 const effectsText = readFileSync(join(dir, 'effects.json'))
 const src = JSON.parse(effectsText)
-if (src.format !== 'ms60b-os50g-effects/1') throw new Error(`unexpected effects format ${src.format}`)
+if (src.format !== 'ms60b-os50g-effects/2') throw new Error(`unexpected effects format ${src.format}`)
 
 function convertCab(c, name) {
-  if (c.encoding === 'index' && Array.isArray(c.names) && c.names.length) return { encoding: 'index', names: c.names }
-  if (c.encoding === 'ms60b-value' && c.names_by_value) {
-    return { encoding: 'ms60b-value', namesByValue: Object.fromEntries(Object.entries(c.names_by_value).map(([k, v]) => [Number(k), v])) }
+  const known = ['encoding', 'names', 'default_index', 'pedal_default']
+  for (const k of Object.keys(c)) if (!known.includes(k)) throw new Error(`unknown cab field ${k} in ${name}`)
+  if (c.encoding !== 'index' || !Array.isArray(c.names) || c.names.length !== 13) throw new Error(`unexpected cab in ${name}: ${JSON.stringify(c)}`)
+  const pd = c.pedal_default
+  return {
+    encoding: 'index',
+    names: c.names,
+    defaultIndex: c.default_index,
+    pedalDefault: pd ? { p8: pd.p8, byte: pd.byte, ms60bName: pd.ms60b_name } : null,
   }
-  throw new Error(`unexpected cab in ${name}: ${JSON.stringify(c)}`)
 }
 
 const out = src.effects.map((e) => {
+  for (const k of Object.keys(e.encode)) if (!['flags', 'amp', 'cab_keep', 'nparams'].includes(k)) throw new Error(`unknown encode field ${k} in ${e.name}`)
   const known = ['patch_id', 'type', 'id16', 'name', 'category', 'flst', 'file', 'origin', 'retagged', 'ms60b', 'encode', 'dsp_g200kg', 'params', 'cab']
   for (const k of Object.keys(e)) if (!known.includes(k)) throw new Error(`unknown field ${k} in ${e.name}`)
   return {
@@ -41,11 +47,14 @@ const out = src.effects.map((e) => {
     origin: e.origin,
     retagged: e.retagged,
     ms60bId: e.ms60b ? parseInt(e.ms60b.patch_id, 16) : null,
-    encode: { flags: e.encode.flags, amp: e.encode.amp, cabIndex: e.encode.cab_index, nparams: e.encode.nparams },
+    encode: { flags: e.encode.flags, amp: e.encode.amp, cabKeep: e.encode.cab_keep ?? null, nparams: e.encode.nparams },
     dsp: e.dsp_g200kg,
     params: e.params.map((p) => {
       for (const k of Object.keys(p)) if (!['name', 'max', 'default', 'values'].includes(k)) throw new Error(`unknown param field ${k} in ${e.name}`)
-      return p.values ? { name: p.name, max: p.max, def: p.default, values: p.values } : { name: p.name, max: p.max, def: p.default }
+      // g200kg macros such as "@gampcabmax" (FD Combo, a guitar amp the encoder refuses) stay unresolved: max null.
+      if (typeof p.max !== 'number' && !(typeof p.max === 'string' && p.max.startsWith('@') && e.type === 4)) throw new Error(`bad max ${p.max} in ${e.name}`)
+      const max = typeof p.max === 'number' ? p.max : null
+      return p.values ? { name: p.name, max, def: p.default, values: p.values } : { name: p.name, max, def: p.default }
     }),
     cab: e.cab ? convertCab(e.cab, e.name) : null,
   }
@@ -68,8 +77,11 @@ const header = `/*
  *  - id: 32-bit patch id as written in the 146-byte patch.
  *  - ms60bId: id of the same effect on the factory MS-60B firmware (retagged = it changed).
  *  - encode.flags: the ZDL's bass_flags; the patch FLAG byte is flags × 2.
- *  - encode.amp / cabIndex / nparams: inputs of the CAB byte rule.
- *  - params[i] maps to patch value fx[n][i + 2]; values = the allowed raw values when listed.
+ *  - encode.amp / cabKeep / nparams: inputs of the CAB byte rule (amps: 0, or cabKeep.byte when P8 = cabKeep.p8).
+ *  - cab (the 12 bass amps): P8 is an index 0..12 into names; pedalDefault = the 60B-style value (> 12)
+ *    the pedal itself writes when it loads one of the 6 "_" amps, shown as "default" (sound not verified).
+ *  - params[i] maps to patch value fx[n][i + 2]; values = the allowed raw values when listed;
+ *    max null = a g200kg macro left unresolved (FD Combo's guitar cabinet; guitar amps are refused).
  *  - dsp: g200kg's estimate for the matching MS-60B effect.
  */
 import type { EffectDefOS50G } from './patchOS50G'
@@ -87,6 +99,6 @@ writeFileSync(
 )
 
 const goldenText = readFileSync(join(dir, 'patch146-golden.json'))
-if (JSON.parse(goldenText).format !== 'ms60b-os50g-patch146-golden/1') throw new Error('unexpected golden format')
+if (JSON.parse(goldenText).format !== 'ms60b-os50g-patch146-golden/2') throw new Error('unexpected golden format')
 writeFileSync('src/protocol/__tests__/os50g-patch146-golden.json', goldenText)
 console.log(`wrote ${out.length} effects; golden sha256 ${sha(goldenText)}`)

@@ -21,6 +21,8 @@ export interface ParamDef {
   disp?: readonly string[] | number | TimeDisp
   /** Display ratio for numeric offset: shown = raw * dispr + disp (g200kg `dispr`). */
   dispr?: number
+  /** Labels of raw values outside the range that the pedal itself writes; offered after the range. */
+  extraLabels?: Readonly<Record<number, string>>
 }
 
 export interface EffectDef {
