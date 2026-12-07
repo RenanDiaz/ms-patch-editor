@@ -1,0 +1,118 @@
+/*
+ * Shared golden tests for the 146-byte OS50G format (ms-tests shared/README.md §8).
+ * The same checks run in ms-tests (tools/test_tools.py, class SharedGolden):
+ *  1. decode every case → the same `decoded` values;
+ *  2. encode every 'patchfmt.encode' case on its base → the same bytes;
+ *  3. rebuild the pedal cases (build 2b9, maxfx 6) from their values on a wiped
+ *     base → the same bytes, except the DSP-full byte (set by the pedal).
+ * Golden file copied by scripts/gen-effects-os50g.mjs; do not edit it here.
+ */
+import { describe, expect, it } from 'vitest'
+import { EFFECTS_OS50G } from '../effectsOS50G.generated'
+import {
+  BITS_OS50G,
+  byteSpans,
+  CAB_BYTE_OS50G,
+  decodePatchOS50G,
+  encodePatchOS50G,
+  FLAG_BYTE_OS50G,
+  NAME_OFFSETS_OS50G,
+  PatchEncodeErrorOS50G,
+} from '../patchOS50G'
+import bank from '../__fixtures__/os50g-bank-2026-12-06-fw3.10.json'
+import golden from './os50g-patch146-golden.json'
+
+type Case = (typeof golden.cases)[number]
+const bytes = (h: string) => h.split(' ').map((x) => parseInt(x, 16))
+const hexId = (id: number) => `0x${id.toString(16).toUpperCase().padStart(8, '0')}`
+const base = bytes(golden.cases.find((c) => 'file' in c && c.file === 'backup/post-2b9/edit.syx')!.bytes)
+const DSP = golden.layout.dsp_full_byte
+
+const asGolden = (msg: number[]) => {
+  const d = decodePatchOS50G(msg)
+  return {
+    name: d.name,
+    maxfx: d.maxFx,
+    curfx: d.curFx,
+    dsp_full_bits: d.dspFull,
+    fx: d.effects.map((e) => ({ on: e.on, id: hexId(e.id), params: e.params, flag: e.flag, cab: e.cab })),
+  }
+}
+
+describe('layout matches the shared golden file', () => {
+  it('bit spans, FLAG/CAB and name bytes', () => {
+    expect(BITS_OS50G).toEqual(golden.layout.bits)
+    expect([...FLAG_BYTE_OS50G]).toEqual(golden.layout.flag_bytes)
+    expect([...CAB_BYTE_OS50G]).toEqual(golden.layout.cab_bytes)
+    expect([...NAME_OFFSETS_OS50G]).toEqual(golden.layout.name_offsets)
+    expect(golden.cases.length).toBe(63)
+  })
+})
+
+describe('1. decode every golden case', () => {
+  it.each(golden.cases.map((c) => [('file' in c && c.file) || (c as { name: string }).name, c] as [string, Case]))('%s', (_, c) => {
+    expect(asGolden(bytes(c.bytes))).toEqual(c.decoded)
+  })
+})
+
+describe('2. encode every patchfmt.encode case', () => {
+  const cases = golden.cases.filter((c) => c.source === 'patchfmt.encode') as (Case & { name: string; effects: { on: boolean; id: string; params: number[] }[] })[]
+  it('has 40 cases', () => expect(cases.length).toBe(40))
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_, c) => {
+    const fx = c.effects.map((e) => ({ on: e.on, id: parseInt(e.id, 16), params: e.params }))
+    expect(Array.from(encodePatchOS50G(base, fx, c.name))).toEqual(bytes(c.bytes))
+  })
+})
+
+describe('3. rebuild the pedal cases from their values', () => {
+  const cases = golden.cases.filter((c) => c.source === 'pedal' && 'build' in c && c.build === '2b9' && c.decoded.maxfx === 6) as (Case & { file: string })[]
+  it('has the 21 cases of build 2b9', () => expect(cases.length).toBe(21))
+  it.each(cases.map((c) => [c.file, c] as const))('%s', (_, c) => {
+    const want = bytes(c.bytes)
+    const blank = Uint8Array.from(want)
+    const wipe = (spans: readonly (readonly [number, number, number])[]) => spans.forEach(([b, m]) => (blank[b] &= ~m))
+    BITS_OS50G.forEach((slot, f) => {
+      slot.forEach(wipe)
+      wipe(byteSpans(FLAG_BYTE_OS50G[f]))
+      wipe(byteSpans(CAB_BYTE_OS50G[f]))
+    })
+    const fx = c.decoded.fx.map((e) => ({ on: e.on, id: parseInt(e.id, 16), params: e.params }))
+    const out = encodePatchOS50G(blank, fx, c.decoded.name)
+    out[DSP] = want[DSP]
+    expect(Array.from(out)).toEqual(want)
+  })
+})
+
+describe('effect table and encoder guards', () => {
+  it('141 effects with unique ids; 26 retagged', () => {
+    expect(EFFECTS_OS50G.length).toBe(141)
+    expect(new Set(EFFECTS_OS50G.map((e) => e.id)).size).toBe(141)
+    expect(EFFECTS_OS50G.filter((e) => e.retagged).length).toBe(26)
+  })
+
+  it('refuses a chain length different from the base, unknown ids, guitar amps and bad names', () => {
+    const thru = { on: true, id: 0, params: [] }
+    expect(() => encodePatchOS50G(base, [thru])).toThrow(PatchEncodeErrorOS50G)
+    const six = Array(6).fill(thru)
+    const known = new Set(EFFECTS_OS50G.map((e) => e.id))
+    const unknown = Array.from({ length: 64 }, (_, k) => (k << 17) | (2 << 1)).find((id) => !known.has(id))!
+    expect(() => encodePatchOS50G(base, [{ on: true, id: unknown, params: [] }, ...six.slice(1)])).toThrow(/unknown effect/)
+    const guitarAmp = EFFECTS_OS50G.find((e) => e.type === 4)!
+    expect(() => encodePatchOS50G(base, [{ on: true, id: guitarAmp.id, params: [] }, ...six.slice(1)])).toThrow(/guitar amps/)
+    expect(() => encodePatchOS50G(base, six, 'too long name')).toThrow(/name/)
+  })
+
+  it('refuses 105-byte input', () => {
+    expect(() => decodePatchOS50G(base.slice(0, 104).concat([0xf7]))).toThrow(/146-byte/)
+  })
+})
+
+describe('real 3.10 bank (50 patches read from the pedal)', () => {
+  it('decodes every patch; every effect id is in the table', () => {
+    const known = new Set([0, ...EFFECTS_OS50G.map((e) => e.id)])
+    bank.patches.map(bytes).forEach((p, i) => {
+      const d = decodePatchOS50G(p)
+      d.effects.forEach((e, f) => expect(known.has(e.id), `patch ${i + 1} slot ${f + 1}: ${hexId(e.id)}`).toBe(true))
+    })
+  })
+})
