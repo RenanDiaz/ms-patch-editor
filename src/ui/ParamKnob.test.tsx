@@ -28,15 +28,23 @@ describe('ParamKnob', () => {
   it('one click on the value lets you type it (found hard to discover in a real test); Enter applies, Escape cancels', () => {
     const onChange = vi.fn()
     render(<ParamKnob def={param('D Comp', 'Level')} raw={100} firmware={FW} onChange={onChange} />)
-    fireEvent.click(screen.getByRole('button', { name: /Level: 100\. Click to type a value/ }))
-    const input = screen.getByRole('textbox', { name: /type a value/ })
+    const input = screen.getByRole('textbox', { name: 'Level (type a value)' }) as HTMLInputElement
+    expect(input.value).toBe('100')
+    fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '120' } })
     fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledWith(120)
-    fireEvent.click(screen.getByText('100'))
-    fireEvent.change(screen.getByRole('textbox', { name: /type a value/ }), { target: { value: '5' } })
-    fireEvent.keyDown(screen.getByRole('textbox', { name: /type a value/ }), { key: 'Escape' })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '5' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledTimes(1)
+    // A form filler: set the value and leave the field.
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '80' } })
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenLastCalledWith(80)
   })
 
   it('double-click, Alt+click and Delete on the knob reset to the default', () => {

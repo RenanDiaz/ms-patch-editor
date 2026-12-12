@@ -132,6 +132,8 @@
 .kv { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--muted); margin-top: auto; }
 .kv b { color: var(--text); font: 700 20px var(--big); margin-left: 3px; font-variant-numeric: tabular-nums; }
 .kv .chg b { color: var(--dirty); }
+.kv-more { margin-top: 4px; font-size: 12px; gap: 0 10px; }
+.kv-more b { font: 600 14px var(--big); }
 .blk-tools { display: flex; gap: 4px; align-items: center; border-top: 1px solid var(--line-soft); padding-top: 6px; }
 .editor .blk-tools button { padding: 0 8px; height: 32px; min-width: 32px; font-size: 13px; font-weight: 400; background: transparent; border-color: transparent; color: var(--muted); }
 .editor .blk-tools button:hover:not(:disabled) { border-color: var(--line); color: var(--text); }
@@ -175,10 +177,10 @@
 .knob-pointer { stroke: var(--text); stroke-width: 5; stroke-linecap: round; }
 .param.changed .knob-arc, .param.changed .knob-pointer { stroke: var(--dirty); }
 .param-value { font: 700 38px/1 var(--big); font-variant-numeric: tabular-nums; cursor: text; min-height: 38px; white-space: nowrap; }
-.editor button.param-value-edit { background: none; border: 0; border-bottom: 2px dotted transparent; border-radius: 0; padding: 0 2px; color: inherit; }
-.editor button.param-value-edit:hover, .editor button.param-value-edit:focus-visible { border-bottom-color: currentColor; }
 .param.changed .param-value { color: var(--dirty); }
-.editor .param-input { width: 5ch; font: 700 32px/1 var(--big); text-align: center; background: var(--base); color: var(--text); border: 2px solid var(--select); border-radius: 6px; }
+.editor .param-input { width: auto; max-width: 100%; text-align: center; background: none; color: inherit; border: 0; border-bottom: 2px dotted transparent; border-radius: 0; padding: 0 2px; }
+.editor .param-input:hover { border-bottom-color: currentColor; }
+.editor .param-input.typing { background: var(--base); color: var(--text); border: 2px solid var(--select); border-radius: 6px; }
 .param-was { font-size: 13px; color: var(--muted); min-height: 18px; }
 .param-was b { color: var(--text); }
 .param-range { font-size: 12px; color: var(--faint); white-space: nowrap; }

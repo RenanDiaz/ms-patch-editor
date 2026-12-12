@@ -67,6 +67,7 @@ interface Props {
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? '⌘' : 'Ctrl+'
 /** Key values shown on each block of the chain. */
+/** Parameters shown large on a block card; the rest are shown smaller. */
 const KEY_VALUES = 3
 const NOTICE_MS = 4000
 
@@ -732,21 +733,29 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                       <button className="block-name" onClick={() => dispatch({ type: 'selectBlock', index: i })} title={effectInfo(b.effectId).fullName}>
                         {name}
                       </button>
-                      <div className="kv">
-                        {thru ? (
+                      {/* Every parameter (Nancho Bass report: ATTCK was hidden): the first ones large, the rest in a compact list. */}
+                      {thru ? (
+                        <div className="kv">
                           <span>No effect</span>
-                        ) : (
-                          e?.params.slice(0, KEY_VALUES).map((pd, j) => {
-                            const changed = dev && dev.params[j] !== b.params[j]
-                            return (
-                              <span key={j} className={changed ? 'chg' : ''}>
-                                {pd.name}
-                                <b>{paramScale(pd, state.firmware).label(b.params[j])}</b>
-                              </span>
-                            )
-                          })
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        [e?.params.slice(0, KEY_VALUES), e?.params.slice(KEY_VALUES)].map((group, g) =>
+                          group?.length ? (
+                            <div key={g} className={g ? 'kv kv-more' : 'kv'}>
+                              {group.map((pd, k) => {
+                                const j = g ? KEY_VALUES + k : k
+                                const changed = dev && dev.params[j] !== b.params[j]
+                                return (
+                                  <span key={j} className={changed ? 'chg' : ''}>
+                                    {pd.name}
+                                    <b>{paramScale(pd, state.firmware).label(b.params[j])}</b>
+                                  </span>
+                                )
+                              })}
+                            </div>
+                          ) : null,
+                        )
+                      )}
                       <div className="blk-tools">
                         {!thru && (
                           <button aria-label="Copy block" title={`Copy this effect with its settings (${MOD}C)`} onClick={(ev) => { ev.stopPropagation(); copyAt(i) }}>

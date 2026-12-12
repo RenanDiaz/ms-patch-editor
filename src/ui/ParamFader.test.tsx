@@ -55,10 +55,11 @@ describe('ParamFader', () => {
     fireEvent.pointerDown(f, { clientY: 100, pointerId: 1 })
     fireEvent.pointerMove(f, { clientY: 40, pointerId: 1 }) // jsdom has no layout: the track counts as 120 px
     expect(onChange).toHaveBeenLastCalledWith(24)
-    fireEvent.click(screen.getByRole('button', { name: /50Hz: 0\. Click to type a value/ }))
     const input = screen.getByRole('textbox', { name: /type a value/ })
+    fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '-6' } })
     fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenLastCalledWith(6)
   })
 
