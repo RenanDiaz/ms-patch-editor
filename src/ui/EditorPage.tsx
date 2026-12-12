@@ -765,7 +765,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                     <div className="blk-in">
                       <div className="blk-top">
                         <span className="blk-cat">
-                          {i + 1} · {e?.category ?? (thru ? 'empty' : '?')}
+                          {i + 1}
+                          <span className="blk-cat-name"> · {e?.category ?? (thru ? 'empty' : '?')}</span>
                         </span>
                         {(dspFullBits >> i) & 1 ? (
                           <span
@@ -787,7 +788,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                             }}
                           >
                             <i aria-hidden="true" />
-                            {b.on ? 'On' : 'Bypass'}
+                            <span className="sw-txt">{b.on ? 'On' : 'Bypass'}</span>
                           </button>
                         )}
                       </div>
@@ -820,7 +821,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                       <div className="blk-tools">
                         {!thru && (
                           <button aria-label="Copy block" title={`Copy this effect with its settings (${MOD}C)`} onClick={(ev) => { ev.stopPropagation(); copyAt(i) }}>
-                            Copy
+                            <span className="copy-txt">Copy</span>
+                            <span className="copy-ico" aria-hidden="true">⧉</span>
                           </button>
                         )}
                         <button aria-label="Move left" title="Move left" disabled={i === 0} onClick={(ev) => { ev.stopPropagation(); edit((p) => moveBlock(p, i, i - 1), i - 1) }}>
