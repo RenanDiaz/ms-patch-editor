@@ -174,6 +174,15 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
 - **Código:** `src/model/compare.ts` (`savedView`), `src/ui/comparePrefs.ts`, `usePedalSync` (parámetro `heard`), controles en `EditorPage`. `PedalSession` no cambió: no hay un camino de escritura nuevo.
 - **Probado:** con el pedal simulado (`src/test/fakePedal.ts`) y en navegador con el demo. **No probado en el pedal real** (requiere aprobación del usuario).
 
+### P6: Comparar dos patches distintos — implementado (2026-12-12)
+- **Idea:** reporte de Nancho Bass, sección 4 («33 contra 34 para ver que solo cambia el drive»). Pedido por el usuario el 2026-12-12.
+- **Dónde:** menú Bank → «Compare this patch with…». Abre un diálogo con el patch abierto a la izquierda y el otro, elegido en una lista, a la derecha.
+- **Qué compara:** la copia de trabajo de cada slot, o sea lo que se ve en pantalla. Si alguno tiene cambios sin guardar, el diálogo lo dice. Los bloques se emparejan por posición en la cadena, el orden por el que pasa la señal. Si en una posición está el mismo efecto, se comparan su ON/OFF y cada parámetro. Si hay efectos distintos, la posición cuenta como una diferencia y cada lado lista sus valores. Los THRU cuentan como vacíos.
+- **Vista:** una línea de resumen («3 differences, all in block 2 · Ba Squeak.»), una tabla con las filas distintas marcadas (≠ y color) y la casilla «Only differences». El nombre se muestra en el encabezado, pero no se cuenta como diferencia.
+- **Escrituras:** ninguna. Es solo lectura, también con Live encendido. No suena: para oír la diferencia hay que abrir el otro patch.
+- **Código:** `src/model/patchCompare.ts` (`comparePatches`, `comparisonSummary`), `src/ui/PatchCompareDialog.tsx`.
+- **Probado:** unidades del modelo, demo con datos falsos y pedal simulado (sin escrituras con Live encendido), y en el navegador con el banco real 3.10 del demo.
+
 ## 13. Rediseño (decisiones del usuario, 2026-11-22)
 
 - **Dirección visual:** A "Escenario" (`docs/design/direcciones/a-escenario.html`) como base, con dos ideas de B "Banco de trabajo": la lista de cambios frente al pedal con deshacer por cambio, y la cadena de cada patch como cuadritos de color en la lista de patches. Insumos: `docs/design/auditoria-2026-11-22.md` y `docs/ux/usuario-real-2026-11-22.md`.

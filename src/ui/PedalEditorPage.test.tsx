@@ -604,3 +604,18 @@ describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
     expect(writes(pedal.sent)).toEqual([])
   })
 })
+
+describe('compare two patches (simulated pedal)', () => {
+  it('is read only: with Live on, opening it and choosing patches writes nothing to the pedal', async () => {
+    const { pedal } = await connected({ live: true })
+    openBankMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: /Compare this patch with/ }))
+    const dlg = document.querySelector<HTMLElement>('dialog.compare-dialog')!
+    for (const v of ['0', '5', '33']) fireEvent.change(within(dlg).getByLabelText('Other patch'), { target: { value: v } })
+    fireEvent.click(within(dlg).getByRole('checkbox', { name: 'Only differences', hidden: true }))
+    await settle()
+    // Only the usual reads (the app polls the current program); no write of any kind.
+    expect(writes(pedal.sent)).toEqual([])
+    expect(within(dlg).getByRole('columnheader', { name: `34 ${nameOf(33)}`, hidden: true })).toBeTruthy()
+  })
+})

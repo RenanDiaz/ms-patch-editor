@@ -28,6 +28,7 @@ import { decodePatchOS50G } from '../protocol/patchOS50G'
 import { PATCH_LENGTH_OS50G } from '../protocol/variant'
 import { paramInfo } from '../model/paramInfo'
 import { BankRestoreDialog } from './BankRestoreDialog'
+import { PatchCompareDialog } from './PatchCompareDialog'
 import { PatchTransferDialog } from './PatchTransferDialog'
 import { categoryVar } from './categoryColor'
 import { COMPARE_SECONDS_MAX, COMPARE_SECONDS_MIN, readComparePrefs, writeComparePrefs, type ComparePrefs } from './comparePrefs'
@@ -85,6 +86,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const [clip, setClip] = useState<{ block: Block; from: string } | null>(null)
   const [clipBar, setClipBar] = useState(false)
   const [transfer, setTransfer] = useState<'copy' | 'swap' | null>(null)
+  const [otherCompare, setOtherCompare] = useState(false)
   const [restore, setRestore] = useState<{ fileName: string; backup: BankBackup; items: RestoreItem[] } | null>(null)
   const [bankMsg, setBankMsg] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -490,7 +492,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
               aria-haspopup="menu"
               aria-expanded={bankOpen}
               onClick={() => setBankOpen(!bankOpen)}
-              title="Back up or restore all 50 patches"
+              title="Back up, restore, copy, swap or compare patches"
             >
               Bank ▾
             </button>
@@ -523,6 +525,16 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                   >
                     Swap this patch with…
                     <small>The two patches trade places</small>
+                  </button>
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setBankOpen(false)
+                      setOtherCompare(true)
+                    }}
+                  >
+                    Compare this patch with…
+                    <small>Side by side, differences marked; nothing is written</small>
                   </button>
                   <button
                     role="menuitem"
@@ -942,6 +954,16 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
             }
           }}
           onClose={() => setTransfer(null)}
+        />
+      )}
+
+      {otherCompare && (
+        <PatchCompareDialog
+          from={state.current}
+          patches={state.slots.map((s) => s.working)}
+          dirty={state.slots.map(isDirty)}
+          firmware={state.firmware}
+          onClose={() => setOtherCompare(false)}
         />
       )}
 
