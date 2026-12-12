@@ -603,4 +603,88 @@ describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
     expect(await screen.findByText(/backup is for the factory MS-60B firmware/)).toBeInTheDocument()
     expect(writes(pedal.sent)).toEqual([])
   })
+
+  it('Live: comparing with another patch sends it over this slot’s 146 bytes, padded to 6, and puts the original back', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    await open(pedal)
+    const start = pedal.program!
+    const other = (start + 1) % 50
+    const original = pedal.memory[start].slice()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Compare with' }), { target: { value: String(other) } })
+    fireEvent.click(document.querySelector('.compare-btn') as HTMLButtonElement)
+    await waitFor(() => expect(writes(pedal.sent).length).toBe(1))
+    const [m] = writes(pedal.sent)
+    expect([m[4], m.length]).toEqual([0x28, 146])
+    const { decodePatchOS50G } = await import('../protocol/patchOS50G')
+    const live = decodePatchOS50G(m)
+    const theirs = decodePatchOS50G(pedal.memory[other])
+    expect(live.maxFx).toBe(6)
+    expect(live.name).toBe(theirs.name)
+    expect(live.effects.slice(0, theirs.maxFx).map((e) => [e.id, e.on, ...e.params])).toEqual(
+      theirs.effects.slice(0, theirs.maxFx).map((e) => [e.id, e.on, ...e.params]),
+    )
+    fireEvent.click(document.querySelector('.compare-btn') as HTMLButtonElement)
+    await waitFor(() => expect(writes(pedal.sent).length).toBe(2))
+    await waitFor(() => expect(pedal.buffer).toEqual(original))
+    expect(pedal.memory[start]).toEqual(original)
+    expect(writes(pedal.sent).every((w) => w[4] === 0x28)).toBe(true)
+  })
+})
+
+describe('compare two patches (simulated pedal)', () => {
+  it('is read only: with Live on, opening it and choosing patches writes nothing to the pedal', async () => {
+    const { pedal } = await connected({ live: true })
+    openBankMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: /Compare this patch with/ }))
+    const dlg = document.querySelector<HTMLElement>('dialog.compare-dialog')!
+    for (const v of ['0', '5', '33']) fireEvent.change(within(dlg).getByLabelText('Other patch'), { target: { value: v } })
+    fireEvent.click(within(dlg).getByRole('checkbox', { name: 'Only differences', hidden: true }))
+    await settle()
+    // Only the usual reads (the app polls the current program); no write of any kind.
+    expect(writes(pedal.sent)).toEqual([])
+    expect(within(dlg).getByRole('columnheader', { name: `34 ${nameOf(33)}`, hidden: true })).toBeTruthy()
+  })
+})
+
+describe('compare with another patch (simulated pedal, P6)', () => {
+  const compareBtn = () => document.querySelector('.compare-btn') as HTMLButtonElement
+  const other = 5 // 06
+  const ids = (raw: ArrayLike<number>) => {
+    const d = decodePatch60B(raw)
+    return { name: d.name, effects: d.effects.slice(0, d.maxFx).map((e) => [e.id, e.on, ...e.params]) }
+  }
+
+  it('Live on, toggle: the other patch plays in this patch’s buffer, then this patch again; nothing is stored', async () => {
+    const { pedal } = await connected()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Compare with' }), { target: { value: String(other) } })
+    fireEvent.click(compareBtn())
+    await waitFor(() => expect(ids(pedal.buffer)).toEqual(ids(original[other])))
+    expect(pedal.program).toBe(active) // no Program Change: the open patch's buffer plays the other one
+    expect(readPending()?.slot).toBe(active)
+    fireEvent.click(compareBtn())
+    await waitFor(() => expect(pedal.buffer).toEqual(original[active]))
+    await waitFor(() => expect(readPending()).toBeNull())
+    // Only Send Patch to the buffer (0x28), one per switch; never Store (0x32).
+    expect(writes(pedal.sent).map((m) => m[4])).toEqual([0x28, 0x28])
+    expect(pedal.memory).toEqual(original)
+    expect(dirtyShown()).toBe(false)
+  })
+
+  it('Live on, auto: alternates by itself; leaving the patch stops it and the slot stays as it was', async () => {
+    const { pedal } = await connected()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Compare with' }), { target: { value: String(other) } })
+    fireEvent.change(screen.getByRole('combobox', { name: 'Compare mode' }), { target: { value: 'auto:1' } })
+    fireEvent.click(compareBtn())
+    await waitFor(() => expect(ids(pedal.buffer)).toEqual(ids(original[other])))
+    await waitFor(() => expect(pedal.buffer).toEqual(original[active]), { timeout: 2000 })
+    await waitFor(() => expect(ids(pedal.buffer)).toEqual(ids(original[other])), { timeout: 2000 })
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^06\\s*${nameOf(5)}`) }))
+    await waitFor(() => expect(pedal.program).toBe(5))
+    const n = writes(pedal.sent).length
+    await act(() => new Promise((r) => setTimeout(r, 1300)))
+    expect(writes(pedal.sent)).toHaveLength(n)
+    expect(writes(pedal.sent).every((m) => m[4] === 0x28)).toBe(true)
+    expect(pedal.memory).toEqual(original)
+    expect(pedal.buffer).toEqual(original[5])
+  })
 })

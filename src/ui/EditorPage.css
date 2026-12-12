@@ -282,6 +282,26 @@
 .restore-list li { padding: 3px 0; }
 .restore-list .num { color: var(--muted); }
 .restore-list .chain { display: inline; color: var(--muted); font-size: 13px; }
+/* compare two patches (read only) */
+.compare-dialog { width: min(760px, calc(100vw - 32px)); }
+.pc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.pc-controls select { font: inherit; background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.pc-only { margin-left: auto; color: var(--muted); }
+.confirm .pc-summary { font-weight: 700; color: var(--select); }
+.confirm .pc-summary.same { color: var(--ok); }
+.pc-scroll { max-height: 52vh; overflow: auto; border: 1px solid var(--line-soft); border-radius: 8px; margin-bottom: 10px; }
+.pc-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pc-table th, .pc-table td { text-align: left; padding: 4px 10px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+.pc-table thead th { position: sticky; top: 0; background: var(--raised); z-index: 1; font-weight: 700; }
+.pc-table tbody th { font-weight: 400; color: var(--muted); white-space: nowrap; width: 9rem; }
+.pc-table td { width: calc((100% - 9rem) / 2); overflow-wrap: anywhere; }
+.pc-head th, .pc-head td { border-top: 2px solid var(--line); background: color-mix(in srgb, var(--c) 10%, var(--panel)); }
+.pc-head th { color: var(--text) !important; border-left: 4px solid var(--c); }
+.pc-table tr.diff:not(.pc-head) td, .pc-table tr.diff:not(.pc-head) th { background: color-mix(in srgb, var(--select) 12%, var(--panel)); }
+.pc-table tr.diff td { color: var(--select); font-weight: 700; }
+.pc-table tr.diff th { color: var(--text); }
+.pc-mark { margin-left: 6px; color: var(--select); font-weight: 700; }
+.pc-values { font-weight: 400; }
 .editor .linklike { background: none; border: 0; padding: 0; color: var(--select); text-decoration: underline; cursor: pointer; font-weight: 400; }
 
 /* connect screen */

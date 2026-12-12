@@ -128,3 +128,71 @@ describe('compare with the saved version', () => {
     expect(readComparePrefs()).toEqual(DEFAULT_COMPARE_PREFS)
   })
 })
+
+describe('compare with another patch (P6)', () => {
+  const chain = () => Array.from(document.querySelectorAll('.blk .block-name')).map((b) => b.textContent)
+  const setWith = (v: string) => fireEvent.change(screen.getByRole('combobox', { name: 'Compare with' }), { target: { value: v } })
+
+  it('toggle: shows the other patch until clicked again, with no unsaved changes needed', () => {
+    render(<App />)
+    expect(compareBtn()).toBeDisabled() // the saved version: nothing to compare yet
+    setWith('1') // 02 FAKE Drive
+    expect(compareBtn()).toBeEnabled()
+    fireEvent.click(compareBtn())
+    expect(compareBtn()).toHaveTextContent('02')
+    expect(chain()).toEqual(['OptComp', 'BassDrive', 'Ba Chorus', 'Delay'])
+    expect(status()).toMatch(/Comparing: showing 02 FAKE Drive\. Editing is paused\./)
+    expect(document.querySelector('.now-text')!.textContent).toMatch(/^FAKE Clean/) // the header keeps the open patch
+    expect(pill()).toBe('No unsaved changes')
+    fireEvent.click(compareBtn())
+    expect(chain()).toEqual(['M Comp', 'Ba GEQ', 'SVT'])
+  })
+
+  it('auto: alternates between this patch and the other by itself', () => {
+    vi.useFakeTimers()
+    render(<App />)
+    setWith('1')
+    setMode('auto:2')
+    fireEvent.click(compareBtn())
+    expect(chain()[0]).toBe('OptComp')
+    act(() => vi.advanceTimersByTime(2000))
+    expect(chain()[0]).toBe('M Comp')
+    expect(status()).toMatch(/Comparing \(auto, every 2 s\): this patch, 01\./)
+    act(() => vi.advanceTimersByTime(2000))
+    expect(chain()[0]).toBe('OptComp')
+    // Choosing another side ends it.
+    setWith('saved')
+    expect(compareBtn()).toHaveAttribute('aria-pressed', 'false')
+    expect(chain()[0]).toBe('M Comp')
+  })
+
+  it('effect: only the selected effect takes the other patch’s settings; blocked when that patch lacks it', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('radio', { name: 'Effect' }))
+    setWith('1') // 02 has no M Comp
+    expect(compareBtn()).toBeDisabled()
+    expect(compareBtn().title).toMatch(/02 FAKE Drive has no M Comp with other settings/)
+    // 04 FAKE Verb (BassDrive at defaults, SVT, HD Hall) against 02 FAKE Drive (BassDrive with Gain 60, at position 2).
+    fireEvent.click(screen.getByRole('button', { name: /^04\s*FAKE Verb/ }))
+    fireEvent.click(Array.from(document.querySelectorAll('.blk .block-name')).find((b) => b.textContent === 'BassDrive') as HTMLElement)
+    setWith('1')
+    const gain = () => screen.getByRole('slider', { name: 'Gain' })
+    expect(gain()).not.toHaveAttribute('aria-valuenow', '60')
+    fireEvent.click(compareBtn())
+    expect(gain()).toHaveAttribute('aria-valuenow', '60')
+    expect(chain()).toEqual(['BassDrive', 'SVT', 'HD Hall']) // the rest of 04 stays
+    expect(status()).toMatch(/showing the settings of effect 1 from 02 FAKE Drive/)
+  })
+
+  it('the side-by-side dialog puts the chosen patch in "Compare with"', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: /^Bank/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Compare this patch with/ }))
+    const dlg = document.querySelector<HTMLElement>('dialog.compare-dialog')!
+    fireEvent.change(dlg.querySelector('select')!, { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Compare with 03', hidden: true }))
+    expect(document.querySelector('dialog.compare-dialog')).toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Compare with' })).toHaveValue('2')
+    expect(compareBtn()).toBeEnabled()
+  })
+})

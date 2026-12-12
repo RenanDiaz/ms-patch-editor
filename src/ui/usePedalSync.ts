@@ -41,7 +41,9 @@ const BUFFER_POLL_MS = 1000
  * Save (both): C0, 0x28, 0x32, ack, read back.
  *
  * Compare (spec §12, P5): `heard` is the patch to play instead of the working
- * copy of the open patch (the saved version, whole or for one effect), or null.
+ * copy of the open patch (the saved version or another patch, whole or for one
+ * effect, P6), or null. Another patch is encoded over the open slot's bytes and
+ * goes to its buffer only: no Program Change, no Store.
  * With Live on it goes to the edit buffer through the same path as an edit;
  * with Live off nothing is sent. The working copy is never changed by it, and
  * leaving the patch restores the original as always.
