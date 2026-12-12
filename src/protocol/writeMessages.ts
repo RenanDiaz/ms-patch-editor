@@ -38,9 +38,12 @@ export function isStoreAck(msg: ArrayLike<number>): boolean {
   return msg.length >= 6 && msg[0] === 0xf0 && msg[1] === 0x52 && msg[2] === 0x00 && msg[3] === DEVICE_ID_60B && msg[4] === 0x00
 }
 
-/** Parameter Edit: F0 52 00 5F 31 nn pp vL vM F7 (index.html SendParamChange). nn = effect 0..3, pp = 0 on/off, 2..10 params 1..9. */
+/**
+ * Parameter Edit: F0 52 00 5F 31 nn pp vL vM F7 (index.html SendParamChange). nn = effect slot
+ * 0..5 (0..3 on the factory MS-60B; 4..5 only exist on the custom MS-50G OS), pp = 0 on/off, 2..10 params 1..9.
+ */
 export function parameterEdit(effect: number, param: number, value: number): Uint8Array {
-  if (!Number.isInteger(effect) || effect < 0 || effect > 3) throw new RangeError(`effect out of range: ${effect}`)
+  if (!Number.isInteger(effect) || effect < 0 || effect > 5) throw new RangeError(`effect out of range: ${effect}`)
   if (!Number.isInteger(param) || param < 0 || param > 10 || param === 1) throw new RangeError(`param out of range: ${param}`)
   if (!Number.isInteger(value) || value < 0 || value > 0x3fff) throw new RangeError(`value out of range: ${value}`)
   return Uint8Array.of(0xf0, 0x52, 0x00, DEVICE_ID_60B, 0x31, effect, param, value & 0x7f, value >> 7, 0xf7)

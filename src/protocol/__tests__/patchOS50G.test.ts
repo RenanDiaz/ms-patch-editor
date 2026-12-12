@@ -24,6 +24,8 @@ import {
 import bank from '../__fixtures__/os50g-bank-2026-12-06-fw3.10.json'
 import golden from './os50g-patch146-golden.json'
 import cabIndex from '../__fixtures__/os50g-cab-index-2026-12-06-fw3.10.json'
+import { formatParam } from '../describe'
+import { getEffect } from '../../model/catalog'
 
 type Case = (typeof golden.cases)[number]
 const bytes = (h: string) => h.split(' ').map((x) => parseInt(x, 16))
@@ -157,16 +159,17 @@ describe('real 3.10 bank (50 patches read from the pedal)', () => {
   })
 })
 
-describe('"_" amp with a cabinet index, read from the pedal (ms-tests LOG 4.3a)', () => {
+describe('"_" amp with a cabinet index or its 60B default, read from the pedal (ms-tests LOG 4.3a)', () => {
   const base = bytes(cabIndex.base.bytes)
   const SELECTED = [129, 130] // the slot selected on the pedal (curFx) changes; not written by the editor
-  it.each(cabIndex.buffers.map((b) => [b.cabinet, b] as const))('Flip Top on %s: CAB byte 0; encode on the patch 43 backup gives the buffer', (_, b) => {
+  const P8: Record<string, [number, number]> = { SMR: [4, 0], GK: [6, 0], 'FLIP (60B)': [80, 0x51] }
+  it.each(cabIndex.buffers.map((b) => [b.cabinet, b] as const))('Flip Top on %s: P8 and CAB byte as read; encode on the patch 43 backup gives the buffer', (_, b) => {
     const want = bytes(b.bytes)
     const d = decodePatchOS50G(want)
     const flip = EFFECTS_OS50G.find((e) => e.name === 'Flip Top')!
     expect(d.effects[1].id).toBe(flip.id)
-    expect(d.effects[1].params[7]).toBe(b.cabinet === 'SMR' ? 4 : 6)
-    expect(d.effects[1].cab).toBe(0)
+    expect([d.effects[1].params[7], d.effects[1].cab]).toEqual(P8[b.cabinet])
+    expect(formatParam(getEffect(flip.id)!.params[7], d.effects[1].params[7], 3.1)).toBe(b.cabinet)
     expect([d.effects[0].params[7], d.effects[0].cab, d.effects[2].params[7], d.effects[2].cab]).toEqual([144, 0x51, 160, 0x51])
     const out = Array.from(encodePatchOS50G(base, d.effects, d.name))
     const diff = out.flatMap((v, i) => (v === want[i] ? [] : [i]))

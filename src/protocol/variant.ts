@@ -41,8 +41,12 @@ export function isPatchDataOS50G(msg: ArrayLike<number>): boolean {
 export const isPatchDataFor = (v: PedalVariant): ((msg: ArrayLike<number>) => boolean) =>
   v === 'os50g' ? isPatchDataOS50G : isPatchData60B
 
-/** Live listening, restore, copy/swap and restore-on-close: factory firmware only (not tested on the custom OS). */
-export const canWrite = (v: PedalVariant | null): boolean => v === 'ms60b'
+/**
+ * Live listening and restore-on-close (edit buffer writes, 0x28/0x31): both. On the custom OS
+ * measured with the S4 test (docs/plan-escucha-en-vivo-os50g.md): 0x31 on slots 1-3, 0x28 waits
+ * until the pedal has loaded it (PedalSession.sendLive).
+ */
+export const canWrite = (v: PedalVariant | null): boolean => v === 'ms60b' || v === 'os50g'
 
 /** Save: both. On the custom OS only with the validated sequence (writeOS50G.ts). */
 export const canSave = (v: PedalVariant | null): boolean => v === 'ms60b' || v === 'os50g'

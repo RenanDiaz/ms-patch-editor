@@ -89,7 +89,7 @@ describe('write messages', () => {
   it('Parameter Edit bytes match g200kg (midimessage.md: knob 1 of effect 1 to 50)', () => {
     expect(Array.from(parameterEdit(0, 2, 50))).toEqual([0xf0, 0x52, 0x00, 0x5f, 0x31, 0x00, 0x02, 0x32, 0x00, 0xf7])
     expect(Array.from(parameterEdit(3, 10, 0x108))).toEqual([0xf0, 0x52, 0x00, 0x5f, 0x31, 3, 10, 0x08, 0x02, 0xf7])
-    expect(() => parameterEdit(4, 2, 0)).toThrow(RangeError)
+    expect(() => parameterEdit(6, 2, 0)).toThrow(RangeError)
     expect(() => parameterEdit(0, 1, 0)).toThrow(RangeError) // type changes are not sent with 0x31
   })
 
@@ -99,7 +99,8 @@ describe('write messages', () => {
     expect(isKnownWriteMessage([0xf0, 0x52, 0x00, 0x5f, 0x60, 0xf7])).toBe(false)
     expect(isKnownWriteMessage([0xf0, 0x52, 0x00, 0x5f, 0x31, 0, 2, 50, 0, 0xf7])).toBe(true)
     expect(isKnownWriteMessage([0xf0, 0x52, 0x00, 0x5f, 0x31, 0, 1, 50, 0, 0xf7])).toBe(false)
-    expect(isKnownWriteMessage([0xf0, 0x52, 0x00, 0x5f, 0x31, 5, 2, 50, 0, 0xf7])).toBe(false)
+    expect(isKnownWriteMessage([0xf0, 0x52, 0x00, 0x5f, 0x31, 5, 2, 50, 0, 0xf7])).toBe(true) // slot 6 exists on the custom MS-50G OS
+    expect(isKnownWriteMessage([0xf0, 0x52, 0x00, 0x5f, 0x31, 6, 2, 50, 0, 0xf7])).toBe(false)
     const badStore = Array.from(storePatch(0))
     badStore[8] = 60
     expect(isKnownWriteMessage(badStore)).toBe(false)

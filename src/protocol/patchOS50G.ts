@@ -47,7 +47,8 @@ export interface EffectDefOS50G {
   /**
    * Cabinet parameter (param 8) of the 12 bass amps: an index 0..12 into `names`
    * (Acoustic has its own order). `pedalDefault`: the 6 "_" amps of the 60B load with a
-   * 60B-style value (> 12) and CAB byte 0x51, which the pedal keeps (ms-tests LOG 4.3).
+   * 60B-style value (> 12) and CAB byte 0x51, which the pedal keeps (ms-tests LOG 4.3)
+   * and shows as the 60B cabinet `ms60bName` (LOG 4.3a).
    */
   cab: {
     encoding: 'index'
@@ -306,3 +307,21 @@ export function encodePatchOS50G(
   if (out.length !== PATCH_LENGTH_OS50G) throw new PatchEncodeErrorOS50G('internal: wrong length')
   return out
 }
+
+/**
+ * Bits the pedal sets on its own in the edit buffer: the selected slot (byte 130 bit 0,
+ * 125 bit 3, 129 bit 6; they change when the user navigates the patch on the pedal) and
+ * the DSP-full marks (129 bits 0-5, ms-tests LOG 3.4a).
+ */
+const PEDAL_BITS: Readonly<Record<number, number>> = { 125: 0x08, 129: 0x7f, 130: 0x01 }
+
+/** Byte offsets where two 146-byte patches differ, apart from the bits the pedal sets itself. */
+export function diffApartFromPedalBitsOS50G(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
+  const out: number[] = []
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = (a[i] ?? -1) ^ (b[i] ?? -1)
+    if (x !== 0 && (x & ~(PEDAL_BITS[i] ?? 0)) !== 0) out.push(i)
+  }
+  return out
+}
+

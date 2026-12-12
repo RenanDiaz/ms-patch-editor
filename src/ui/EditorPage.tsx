@@ -22,7 +22,7 @@ import {
   type Block,
   type Patch,
 } from '../model/patch'
-import { BackupFileError, parseBackupJson, restorePlan, toBackupJson, type BankBackup, type RestoreItem } from '../protocol/backupFile'
+import { BackupFileError, backupMismatch, parseBackupJson, restorePlan, toBackupJson, type BankBackup, type RestoreItem } from '../protocol/backupFile'
 import type { PedalSession } from '../protocol/pedalSession'
 import { decodePatchOS50G } from '../protocol/patchOS50G'
 import { PATCH_LENGTH_OS50G } from '../protocol/variant'
@@ -74,9 +74,9 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const [state, dispatch] = useReducer(bankReducer, undefined, initial)
-  /** Custom MS-50G OS: Save only (validated sequence); no Live, copy/swap or restore yet. */
-  const writeBlocked = !!pedal && pedal.variant !== 'ms60b'
-  const [live, setLive] = useState(!!pedal && liveDefault && !writeBlocked)
+  /** Custom MS-50G OS: Save, copy/swap and restore use the validated sequence (only chains of 6); Live works as on the 60B (S4 test). */
+  const os50g = !!pedal && pedal.variant === 'os50g'
+  const [live, setLive] = useState(!!pedal && liveDefault)
   const [prefs, setPrefsState] = useState(readComparePrefs)
   /** Comparison in progress on patch `slot`: which side plays, and whether the timer flips it (spec §12, P5). */
   const [cmp, setCmp] = useState<{ slot: number; side: 'saved' | 'work'; auto: boolean } | null>(null)
@@ -262,6 +262,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
     setBankMsg(null)
     try {
       const backup = parseBackupJson(await file.text())
+      const mismatch = pedal?.variant ? backupMismatch(backup, pedal.variant) : null
+      if (mismatch) throw new BackupFileError(mismatch)
       const cap = await sync.backupBank()
       if (!cap) return
       setRestore({ fileName: file.name, backup, items: restorePlan(cap.patches, backup.patches) })
@@ -366,8 +368,6 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
               ? { kind: 'info', text: bankMsg, dismiss: () => setBankMsg(null) }
             : notice
               ? { kind: 'ok', text: notice }
-              : writeBlocked
-                ? { kind: 'quiet', text: 'Custom MS-50G OS firmware: edits stay here until you save. Save stores only after the pedal has loaded the patch exactly as sent. Live, copy/swap and restore are off.' }
               : pedal && live
                 ? { kind: 'quiet', text: 'Live: edits play on the pedal right away. Leaving a patch without saving puts its original back.' }
                 : pedal
@@ -419,11 +419,9 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                 compareOff()
                 setLive(!live)
               }}
-              disabled={busy || writeBlocked}
+              disabled={busy}
               title={
-                writeBlocked
-                  ? 'Live is off: the editor cannot write to the custom MS-50G OS firmware yet.'
-                  : live
+                live
                   ? 'Live is on: edits play on the pedal right away. Leaving a patch without saving puts its original back. Click to turn off.'
                   : 'Live is off: edits stay in the editor until you save. Click to hear them on the pedal.'
               }
@@ -509,7 +507,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                       setBankOpen(false)
                       setTransfer('copy')
                     }}
-                    disabled={busy || writeBlocked}
+                    disabled={busy}
                   >
                     Copy this patch to…
                     <small>Replaces another patch with {pad2(state.current + 1)}</small>
@@ -520,7 +518,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                       setBankOpen(false)
                       setTransfer('swap')
                     }}
-                    disabled={busy || writeBlocked}
+                    disabled={busy}
                   >
                     Swap this patch with…
                     <small>The two patches trade places</small>
@@ -531,13 +529,13 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                       setBankOpen(false)
                       restoreInput.current?.click()
                     }}
-                    disabled={!pedal || busy || writeBlocked}
+                    disabled={!pedal || busy}
                   >
                     Restore bank from file…
                     <small>Choose which patches to write back</small>
                   </button>
                   {!pedal && <p className="menu-note">Needs the pedal connected.</p>}
-                  {writeBlocked && <p className="menu-note">Copy, swap and restore write to the pedal: not available on the custom MS-50G OS firmware yet.</p>}
+                  {os50g && <p className="menu-note">Custom MS-50G OS: copy, swap and restore write only patches with a chain of {OS50G_CHAIN}, the way Save does.</p>}
                 </div>
               </>
             )}

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import os50g from '../__fixtures__/os50g-bank-2026-12-06-fw3.10.json'
 import cap60 from '../__fixtures__/ms60b-bank-2026-11-10-fw2.10.json'
 import { fakePedal } from '../../test/fakePedal'
-import { BackupFileError, parseBackupJson, toBackupJson } from '../backupFile'
+import { backupMismatch, parseBackupJson, restorePlan, toBackupJson } from '../backupFile'
 import { isAllowedReadMessage, parseIdentityReply } from '../messages'
 import { isPatchData60B } from '../patch60b'
 import { PedalSession, UnsupportedFirmwareError } from '../pedalSession'
@@ -26,9 +26,9 @@ describe('variantOf (identity reply)', () => {
     expect(variantOf({ manufacturer: 0x41, deviceId: 0x5f, firmware: 2.1 })).toBeNull()
   })
 
-  it('only the factory firmware is writable', () => {
+  it('live writes: both firmwares (custom OS measured with S4), not before reading', () => {
     expect(canWrite('ms60b')).toBe(true)
-    expect(canWrite('os50g')).toBe(false)
+    expect(canWrite('os50g')).toBe(true)
     expect(canWrite(null)).toBe(false)
   })
 })
@@ -91,7 +91,7 @@ describe('PedalSession refuses writes on OS50G (nothing reaches the pedal)', () 
     expect(pedal.sent).toEqual([])
   })
 
-  it('restore on close does nothing', async () => {
+  it('restore on close does nothing with a patch of the other firmware', async () => {
     const pedal = fakePedal({ firmware: 'os50g' })
     const s = new PedalSession(pedal.transport, fast)
     await s.scan()
@@ -116,9 +116,18 @@ describe('PedalSession refuses writes on OS50G (nothing reaches the pedal)', () 
 })
 
 describe('backup files of the OS50G firmware', () => {
-  it('can be written but are refused for restore with a clear message', () => {
+  it('are read back as os50g; restoring on the other firmware is refused; mixed files are refused', () => {
     const json = toBackupJson({ identity: parseIdentityReply(bytes(os50g.identityHex))!, patches: os50g.patches.map(bytes) }, 'test')
-    expect(() => parseBackupJson(json)).toThrow(BackupFileError)
-    expect(() => parseBackupJson(json)).toThrow(/MS-50G OS/)
+    const b = parseBackupJson(json)
+    expect(b.variant).toBe('os50g')
+    expect(b.patches).toEqual(os50g.patches.map(bytes))
+    expect(backupMismatch(b, 'os50g')).toBeNull()
+    expect(backupMismatch(b, 'ms60b')).toMatch(/custom MS-50G OS .* factory MS-60B/)
+    const mixed = JSON.parse(json)
+    mixed.patches[3] = cap60.patches[0]
+    expect(() => parseBackupJson(JSON.stringify(mixed))).toThrow(/mixes/)
+    const plan = restorePlan(os50g.patches.map(bytes), b.patches.map((p, i) => (i === 1 ? bytes(os50g.patches[5]) : p)))
+    expect(plan.length).toBe(1)
+    expect(plan[0].backupChain.split(' · ').length).toBe(6)
   })
 })

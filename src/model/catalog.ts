@@ -48,8 +48,10 @@ const BY_60B_ID = new Map(CATALOG.map((e) => [e.id, e]))
  * category and browser order the custom firmware uses. Parameter maxima and
  * defaults are the table's (checked against the installed ZDLs). The 12 bass
  * amps store the cabinet as an index 0..12 into their own name list; the 6 "_"
- * amps of the 60B also load with a 60B-style value the pedal writes itself,
- * offered as "<cabinet> (pedal default)" and used as their default (ms-tests LOG 4.3). FD Combo
+ * amps of the 60B also load with a 60B-style value the pedal writes itself; it
+ * means the 60B cabinet (the pedal shows "FLIP" for Flip Top's 80, LOG 4.3a). It
+ * is offered as "<cabinet> (60B)", next to the same cabinet by index, and is the
+ * amp's default. FD Combo
  * (a guitar amp with no MS-60B equivalent) is left out: the encoder refuses it.
  */
 export const CATALOG_OS50G: readonly CatalogEffect[] = EFFECTS_OS50G.flatMap((o) => {
@@ -61,11 +63,11 @@ export const CATALOG_OS50G: readonly CatalogEffect[] = EFFECTS_OS50G.flatMap((o)
       const pd = o.cab.pedalDefault
       return {
         name: p.name,
-        // A "_" amp starts at the value the pedal writes when it loads one (LOG 4.3); which cabinet it sounds as is not verified.
+        // A "_" amp starts at the value the pedal writes when it loads one (LOG 4.3): its 60B cabinet (LOG 4.3a).
         def: pd ? pd.p8 : o.cab.defaultIndex,
         range: { kind: 'linear', max: o.cab.names.length - 1 },
         disp: o.cab.names,
-        ...(pd && { extraLabels: { [pd.p8]: `${pd.ms60bName} (pedal default)` } }),
+        ...(pd && { extraLabels: { [pd.p8]: `${pd.ms60bName} (60B)` } }),
       }
     }
     if (!t || t.max === null || p.range.kind === 'cab') return p

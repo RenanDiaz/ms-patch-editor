@@ -49,7 +49,7 @@ describe('catalog of the custom MS-50G OS firmware', () => {
     const cab = smr.params[7]
     expect(cab.range).toEqual({ kind: 'linear', max: 12 })
     expect(cab.def).toBe(64)
-    expect(formatParam(cab, 64, 3.1)).toBe('SMR (pedal default)')
+    expect(formatParam(cab, 64, 3.1)).toBe('SMR (60B)')
     expect(formatParam(cab, 4, 3.1)).toBe((cab.disp as string[])[4])
     const scale = paramScale(cab, 3.1)
     expect(scale.steps).toBe(14)
