@@ -55,7 +55,7 @@ describe('ParamKnob', () => {
     expect(onChange).toHaveBeenCalledTimes(2)
   })
 
-  it('double-click, Alt+click and Delete on the knob reset to the default', () => {
+  it('Alt+click and Delete on the knob reset to the default; double-click does not (it hit the knob when meant for the value)', () => {
     const onChange = vi.fn()
     const def = param('D Comp', 'Level')
     render(<ParamKnob def={def} raw={140} firmware={FW} onChange={onChange} />)
@@ -63,7 +63,19 @@ describe('ParamKnob', () => {
     fireEvent.doubleClick(knob)
     fireEvent.pointerDown(knob, { altKey: true, pointerId: 1 })
     fireEvent.keyDown(knob, { key: 'Delete' })
-    expect(onChange.mock.calls).toEqual([[def.def], [def.def], [def.def]])
+    expect(onChange.mock.calls).toEqual([[def.def], [def.def]])
+  })
+
+  it('typing a digit on the focused knob goes to its value field, not to the editor shortcuts', () => {
+    const onKey = vi.fn()
+    window.addEventListener('keydown', onKey)
+    render(<ParamKnob def={param('D Comp', 'Level')} raw={140} firmware={FW} onChange={() => {}} />)
+    const knob = screen.getByRole('slider', { name: 'Level' })
+    knob.focus()
+    fireEvent.keyDown(knob, { key: '4' })
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Level (type a value)' }))
+    expect(onKey).not.toHaveBeenCalled()
+    window.removeEventListener('keydown', onKey)
   })
 
   it('a two-state parameter is a switch: click toggles', () => {

@@ -114,7 +114,7 @@ export function ParamKnob({ def, raw, firmware, device, help, onChange }: ParamP
         aria-valuemax={last}
         aria-valuenow={pos}
         aria-valuetext={changed ? `${label} (on pedal: ${pedalText})` : label}
-        title={`Drag or use the wheel (Shift = fine), arrow keys, Page Up/Down. Double-click, Alt+click or Delete = default (${scale.label(def.def)}).`}
+        title={`Drag or use the wheel (Shift = fine), arrow keys, Page Up/Down, or type a number. Alt+click or Delete = default (${scale.label(def.def)}).`}
       >
         <svg viewBox="0 0 100 100" aria-hidden="true">
           <path d={arc(-135, 135, 41)} className="knob-track" />

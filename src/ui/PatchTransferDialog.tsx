@@ -47,7 +47,10 @@ export function PatchTransferDialog({ mode, from, patches: live, blocked, writes
   const failed = results?.filter((r) => !r.ok) ?? []
   return (
     <Modal className="bank-dialog transfer-dialog" labelledBy="transfer-title" onCancel={() => !running && onClose()} lockEscape={running}>
-      <h2 id="transfer-title">{title}</h2>
+      {/* After writing, the heading names slots only: the names just traded places (third test). */}
+      <h2 id="transfer-title">
+        {results ? (mode === 'copy' ? `Copy ${pad2(from + 1)} to ${pad2(to! + 1)}` : `Swap ${pad2(from + 1)} and ${pad2(to! + 1)}`) : title}
+      </h2>
       {results ? (
         <>
           <p role="status">

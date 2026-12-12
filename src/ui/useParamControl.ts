@@ -66,6 +66,15 @@ export function useParamControl(def: ParamDef, raw: number, firmware: number, on
     else if (e.key === 'Home') setPos(0)
     else if (e.key === 'End') setPos(last)
     else if (e.key === 'Delete' || e.key === 'Backspace') toDefault()
+    else if (/^[0-9.,-]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // Typing a number on a focused control types it into its value field, instead of
+      // reaching the editor's shortcuts (1-6 = block; Nancho Bass report, third test).
+      const field = e.currentTarget.closest('.param')?.querySelector<HTMLInputElement>('input.param-input')
+      if (!field) return
+      e.stopPropagation()
+      field.focus() // the field selects its value, so the key replaces it
+      return
+    }
     else return
     e.preventDefault()
   }
@@ -73,6 +82,8 @@ export function useParamControl(def: ParamDef, raw: number, firmware: number, on
   return {
     scale, pos, last, setPos, toDefault,
     /** Spread on the element with role="slider". */
-    slider: { ref, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onKeyDown, onDoubleClick: toDefault },
+    // No double-click to default: a double-click meant for the value just below landed on the control and
+    // reset it, live on the pedal (Nancho Bass reports 1 and 3). Alt+click and Delete still reset.
+    slider: { ref, onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onKeyDown },
   }
 }

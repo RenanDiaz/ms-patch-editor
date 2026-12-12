@@ -50,7 +50,7 @@ function Fader({ def, raw, firmware, device, help, onChange }: ParamProps) {
         aria-valuemax={last}
         aria-valuenow={pos}
         aria-valuetext={changed ? `${label} (on pedal: ${pedalText})` : label}
-        title={`Drag or use the wheel (Shift = fine), arrow keys, Page Up/Down. Double-click, Alt+click or Delete = default (${scale.label(def.def)}).`}
+        title={`Drag or use the wheel (Shift = fine), arrow keys, Page Up/Down, or type a number. Alt+click or Delete = default (${scale.label(def.def)}).`}
         style={style}
       >
         <div className="fader-track" ref={track} aria-hidden="true">

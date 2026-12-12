@@ -376,7 +376,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                   : { kind: 'quiet', text: 'Nothing here reaches a pedal: Save only updates this page. Connect the pedal from the start page.' }
 
   const sameAsPedal = pedalAt === state.current
-  const blockChanges = changes.filter((c) => (c.kind === 'param' || c.kind === 'bypass') && c.block === sel).length
+  const blockChanges = countChanges(changes.filter((c) => (c.kind === 'param' || c.kind === 'bypass') && c.block === sel))
   const usedByOthers = (except?: number) => patch.blocks.reduce((s, b, i) => (i === except ? s : s + dspShare(b.effectId)), 0)
 
   return (
@@ -845,7 +845,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
 
           <aside className="changes" aria-labelledby="changes-title" ref={changesRef} tabIndex={-1}>
             <h3 id="changes-title">
-              Changes vs pedal <span className="count">{changes.length}</span>
+              Changes vs pedal <span className="count">{countChanges(changes)}</span>
             </h3>
             {changes.length === 0 ? (
               <p className="muted">{dirty ? 'Only hidden values differ. Save or revert.' : `None. ${num} matches what the pedal has saved.`}</p>
