@@ -65,6 +65,7 @@ export function PatchName({ name, onRename }: { name: string; onRename: (n: stri
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   const [rejected, setRejected] = useState<string | null>(null)
+  const dropped = useRef('')
   if (!editing) {
     return (
       <button
@@ -73,6 +74,7 @@ export function PatchName({ name, onRename }: { name: string; onRename: (n: stri
         onClick={() => {
           setDraft(name)
           setRejected(null)
+          dropped.current = ''
           setEditing(true)
         }}
       >
@@ -103,7 +105,9 @@ export function PatchName({ name, onRename }: { name: string; onRename: (n: stri
             const t = e.currentTarget
             const selected = (t.selectionEnd ?? 0) - (t.selectionStart ?? 0)
             if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && selected === 0 && [...t.value].length >= NAME_MAX) {
-              setRejected(`The pedal allows ${NAME_MAX} characters: “${e.key}” was not added`)
+              // Every dropped key, not only the last (Nancho Bass report, second test).
+              dropped.current += e.key
+              setRejected(`The pedal allows ${NAME_MAX} characters: “${dropped.current}” was not added`)
             }
           }
         }}
@@ -117,6 +121,7 @@ export function PatchName({ name, onRename }: { name: string; onRename: (n: stri
           const chars = [...e.target.value]
           const bad = chars.filter((c) => !isNameChar(c))
           const ok = chars.filter(isNameChar)
+          if (ok.length < NAME_MAX) dropped.current = ''
           setRejected((prev) =>
             bad.length ? `“${bad.join('')}” is not available on the pedal` : ok.length > NAME_MAX ? `The pedal allows ${NAME_MAX} characters` : ok.length >= NAME_MAX ? prev : null,
           )

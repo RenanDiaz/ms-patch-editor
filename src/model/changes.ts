@@ -78,3 +78,11 @@ export function undoChange(working: Patch, device: Patch, c: Change): Patch {
       return setParam(working, c.block, c.param, c.from)
   }
 }
+
+/**
+ * How many changes the user made: the details listed under a new block (`fromDefault`) belong to
+ * its chain change and are not counted again (pasting a block counted as 7, Nancho Bass report).
+ */
+export const countChanges = (changes: readonly Change[]): number =>
+  changes.filter((c) => !('fromDefault' in c && c.fromDefault)).length
+

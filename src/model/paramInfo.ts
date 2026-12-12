@@ -26,7 +26,7 @@ export const PARAM_INFO: Readonly<Record<number, Readonly<Record<number, ParamIn
   },
   // M Comp (COMP)
   4194306: {
-    0: { help: 'Threshold: the level at which the compressor starts to act.' }, // THRSH
+    0: { help: 'Threshold: higher values compress more (50 = most).' }, // THRSH — ear test by the user, 2026-12-12, fw 3.10
     1: { help: 'Compression ratio.' }, // Ratio
     2: { help: 'Output volume of the effect.' }, // Level
     3: { help: 'How fast the compressor reacts (attack).' }, // ATTCK
@@ -1001,7 +1001,7 @@ export const PARAM_INFO: Readonly<Record<number, Readonly<Record<number, ParamIn
     0: { help: 'Gain (drive) amount.' }, // Gain
     1: { help: 'Tone control.' }, // Tone
     2: { help: 'Output volume of the effect.' }, // Level
-    3: { help: 'Balance between your dry signal and the processed signal.' }, // Bal
+    3: { help: 'Balance between your dry signal and the processed signal: 0 = clean (dry only).' }, // Bal — ear test by the user, 2026-12-12, fw 3.10
   },
   // BaFzSmile (DRIVE)
   1073742104: {
@@ -1073,7 +1073,7 @@ export const PARAM_INFO: Readonly<Record<number, Readonly<Record<number, ParamIn
     2: { help: 'Treble (high frequency) level.' }, // Trebl
     3: { help: 'Center frequency of the Mid control.' }, // Mid_F
     4: { help: 'Gain (drive) amount.' }, // Gain
-    5: { help: 'Output volume of the effect.' }, // Level
+    5: { help: 'Output volume of the effect; about 100 matches the bypass volume when playing hard (the amp compresses soft playing).' }, // Level — ear test by the user, 2026-12-12, fw 3.10
     6: { help: 'Emphasizes the lows, the highs or both.' }, // Ultra
     7: { help: 'Speaker cabinet model (see Table 1 in Zoom\'s effect list).' }, // CAB
     8: { help: 'Blend between the preamp-only signal and the signal through the cabinet.' }, // Mix

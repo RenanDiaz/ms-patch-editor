@@ -423,12 +423,13 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
     slots: readonly number[],
     onProgress: (done: number, slot: number) => void,
     cancelled: () => boolean,
+    label = 'Restoring the bank…',
   ) => {
     const results: { slot: number; ok: boolean; message?: string }[] = []
     if (!pedal) return results
     const dirty = dirtySlots()
     if (dirty.length) throw new Error(`Save or revert the patches with unsaved changes first: ${dirty.join(', ')}.`)
-    await enqueue('Restoring the bank…', async () => {
+    await enqueue(label, async () => {
       setError(null)
       const back = liveRef.current ? stateRef.current.current : pedal.activeProgram
       try {

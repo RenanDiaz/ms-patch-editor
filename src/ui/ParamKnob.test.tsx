@@ -28,18 +28,34 @@ describe('ParamKnob', () => {
   it('one click on the value lets you type it (found hard to discover in a real test); Enter applies, Escape cancels', () => {
     const onChange = vi.fn()
     render(<ParamKnob def={param('D Comp', 'Level')} raw={100} firmware={FW} onChange={onChange} />)
-    fireEvent.click(screen.getByRole('button', { name: /Level: 100\. Click to type a value/ }))
-    const input = screen.getByRole('textbox', { name: /type a value/ })
+    const input = screen.getByRole('textbox', { name: 'Level (type a value)' }) as HTMLInputElement
+    expect(input.value).toBe('100')
+    fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '120' } })
     fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledWith(120)
-    fireEvent.click(screen.getByText('100'))
-    fireEvent.change(screen.getByRole('textbox', { name: /type a value/ }), { target: { value: '5' } })
-    fireEvent.keyDown(screen.getByRole('textbox', { name: /type a value/ }), { key: 'Escape' })
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '5' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenCalledTimes(1)
+    // A form filler: set the value and leave the field.
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '80' } })
+    fireEvent.blur(input)
+    expect(onChange).toHaveBeenLastCalledWith(80)
+    // Out of range or not a value: nothing is applied, and the field says why.
+    for (const [typed, said] of [['999', /Level goes from 0 to 150: 999 was not applied/], ['abc', /"abc" is not a value of Level/]] as const) {
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: typed } })
+      fireEvent.blur(input)
+      expect(screen.getByRole('status').textContent).toMatch(said)
+    }
+    expect(onChange).toHaveBeenCalledTimes(2)
   })
 
-  it('double-click, Alt+click and Delete on the knob reset to the default', () => {
+  it('Alt+click and Delete on the knob reset to the default; double-click does not (it hit the knob when meant for the value)', () => {
     const onChange = vi.fn()
     const def = param('D Comp', 'Level')
     render(<ParamKnob def={def} raw={140} firmware={FW} onChange={onChange} />)
@@ -47,7 +63,19 @@ describe('ParamKnob', () => {
     fireEvent.doubleClick(knob)
     fireEvent.pointerDown(knob, { altKey: true, pointerId: 1 })
     fireEvent.keyDown(knob, { key: 'Delete' })
-    expect(onChange.mock.calls).toEqual([[def.def], [def.def], [def.def]])
+    expect(onChange.mock.calls).toEqual([[def.def], [def.def]])
+  })
+
+  it('typing a digit on the focused knob goes to its value field, not to the editor shortcuts', () => {
+    const onKey = vi.fn()
+    window.addEventListener('keydown', onKey)
+    render(<ParamKnob def={param('D Comp', 'Level')} raw={140} firmware={FW} onChange={() => {}} />)
+    const knob = screen.getByRole('slider', { name: 'Level' })
+    knob.focus()
+    fireEvent.keyDown(knob, { key: '4' })
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Level (type a value)' }))
+    expect(onKey).not.toHaveBeenCalled()
+    window.removeEventListener('keydown', onKey)
   })
 
   it('a two-state parameter is a switch: click toggles', () => {

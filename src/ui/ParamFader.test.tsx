@@ -30,7 +30,7 @@ describe('paramDisplay (spec P4)', () => {
 })
 
 describe('ParamFader', () => {
-  it('a vertical slider with the knob gestures: arrows, Page Up, Home/End, Delete and double-click = default', () => {
+  it('a vertical slider with the knob gestures: arrows, Page Up, Home/End and Delete = default (double-click does nothing)', () => {
     const onChange = vi.fn()
     render(<ParamFader def={param('Ba GEQ', '120Hz')} raw={15} firmware={FW} device={12} onChange={onChange} />)
     const f = screen.getByRole('slider', { name: '120Hz' })
@@ -45,7 +45,7 @@ describe('ParamFader', () => {
     fireEvent.keyDown(f, { key: 'Delete' })
     expect(onChange).toHaveBeenLastCalledWith(12)
     fireEvent.doubleClick(f)
-    expect(onChange).toHaveBeenCalledTimes(5)
+    expect(onChange).toHaveBeenCalledTimes(4)
   })
 
   it('dragging up by half the track from the middle reaches the top; the value can be typed', () => {
@@ -55,10 +55,11 @@ describe('ParamFader', () => {
     fireEvent.pointerDown(f, { clientY: 100, pointerId: 1 })
     fireEvent.pointerMove(f, { clientY: 40, pointerId: 1 }) // jsdom has no layout: the track counts as 120 px
     expect(onChange).toHaveBeenLastCalledWith(24)
-    fireEvent.click(screen.getByRole('button', { name: /50Hz: 0\. Click to type a value/ }))
     const input = screen.getByRole('textbox', { name: /type a value/ })
+    fireEvent.focus(input)
     fireEvent.change(input, { target: { value: '-6' } })
     fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.blur(input)
     expect(onChange).toHaveBeenLastCalledWith(6)
   })
 

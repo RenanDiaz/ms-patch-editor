@@ -136,12 +136,15 @@ Todos sin escrituras, salvo S3, que usa un patch de prueba respaldado antes.
 - **Por aclarar con el usuario antes de diseñar:** qué se sincroniza y con qué (otro dispositivo o software MIDI, otro pedal, la app en otra computadora), en qué dirección, y si los cambios deben guardarse o solo escucharse.
 - **Reglas que aplican:** cualquier envío al pedal pasa por `withApprovedWrites()`; solo Guardar deja un cambio permanente (CLAUDE.md, reglas 1 y 3).
 
-### P3: Dirección de THRSH y Bal (prueba de oído pendiente)
+### P3: Dirección de THRSH y Bal, y Level del SVT — hecho (2026-12-12)
 - **Por qué:** el reporte de Nancho Bass (2026-11-22) pidió saber hacia dónde va cada parámetro, y la lista oficial de Zoom solo dice qué controla (`docs/param-info-sources.md`).
 - **Prueba 1, THRSH (M Comp):** M Comp solo, Ratio 10, ATTCK 1, Level 100. Comparar THRSH 0 y 50 tocando notas fuertes y suaves: ¿en cuál comprime más?
 - **Prueba 2, Bal (Ba Squeak):** Ba Squeak solo, Gain 100, Level 100. Comparar Bal 0 y 100: ¿en cuál suena limpio?
+- **Prueba 3, Level del SVT (agregada el 2026-12-12):** SVT solo, el resto de sus parámetros en el valor por defecto. Alternar Bypass y On y subir Level hasta que On suene igual de fuerte que Bypass: ¿en qué valor? El reporte pedía una referencia del tipo «≈ ganancia unitaria»; solo se anota en el SVT y con este dato.
+- **Firmware:** el pedal ahora corre el OS del MS-50G (3.10). M Comp, Ba Squeak y SVT existen en los dos firmwares, y la ayuda se comparte por `ms60bIdOf`; el registro dice en qué firmware se escuchó.
 - **Cómo:** en la ranura 33 con escucha en vivo y sin guardar (Revert al final), o el usuario mueve las perillas y la app solo lee. Escribir en el pedal requiere la aprobación del usuario.
 - **Registro:** actualizar `help` de esos parámetros en `src/model/paramInfo.ts` con la fuente "prueba de oído del usuario" y la fecha, solo para los efectos probados.
+- **Resultado (usuario, 2026-12-12, firmware 3.10):** THRSH 50 comprime más que 0. Bal 0 suena limpio. El SVT suena igual que en Bypass con Level ≈ 100 tocando fuerte; tocando suave el SVT comprime y el Bypass tiene mucha más dinámica, así que no hay un valor que iguale en todo. Anotado en `src/model/paramInfo.ts` solo para M Comp, Ba Squeak y SVT.
 
 ### P4: Faders en lugar de knobs para los ecualizadores gráficos — implementado (2026-11-28)
 - **Idea (usuario, 2026-11-28):** evaluar si Ba GEQ puede mostrarse con faders (deslizadores verticales) en vez de knobs, y si el cambio aplicaría a otros efectos.

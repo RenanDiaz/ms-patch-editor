@@ -26,8 +26,10 @@ describe('copy and paste a block between patches (P1)', () => {
     fireEvent.click(within(bar).getByRole('button', { name: 'Replace block 2' }))
     expect(chain()).toEqual(['M Comp', 'BassDrive', 'SVT'])
     expect(screen.getByRole('slider', { name: 'Gain' })).toHaveAttribute('aria-valuenow', '60')
-    // chain + Gain 60: a new block's settings are listed too
-    expect(screen.getByText('2 unsaved changes', { exact: false })).toBeInTheDocument()
+    // A pasted block is one change (it counted as 7 in a real test); its settings are still listed under it.
+    expect(screen.getByText('1 unsaved change', { exact: false })).toBeInTheDocument()
+    expect(screen.getByRole('complementary', { name: /Changes vs pedal/ }).querySelector('.count')!.textContent).toBe('1')
+    expect(document.querySelector('.block-changes')!.textContent).toBe('')
     // The bar closes after pasting, so a second click cannot hit another (destructive) action.
     expect(screen.queryByRole('region', { name: 'Clipboard' })).not.toBeInTheDocument()
   })

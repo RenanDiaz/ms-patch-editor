@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ParamDef } from '../protocol/effectTypes'
-import { paramKind, parseTyped, type ParamScale } from './paramControl'
+import { checkTyped, paramKind, type ParamScale } from './paramControl'
 import { useParamControl } from './useParamControl'
 
 export interface ParamProps {
@@ -114,7 +114,7 @@ export function ParamKnob({ def, raw, firmware, device, help, onChange }: ParamP
         aria-valuemax={last}
         aria-valuenow={pos}
         aria-valuetext={changed ? `${label} (on pedal: ${pedalText})` : label}
-        title={`Drag or use the wheel (Shift = fine), arrow keys, Page Up/Down. Double-click, Alt+click or Delete = default (${scale.label(def.def)}).`}
+        title={`Drag or use the wheel (Shift = fine), arrow keys, Page Up/Down, or type a number. Alt+click or Delete = default (${scale.label(def.def)}).`}
       >
         <svg viewBox="0 0 100 100" aria-hidden="true">
           <path d={arc(-135, 135, 41)} className="knob-track" />
@@ -146,40 +146,54 @@ export function ParamWas({ text }: { text: string | null }) {
   )
 }
 
-/** The value as text; one click lets you type a number (Enter applies, Esc cancels, clamped). */
+/**
+ * The value, always a text field (screen readers and form fillers can type into it; the Nancho Bass
+ * report found the slider alone could not be filled). Focus selects it; Enter or leaving the field
+ * applies what was typed (clamped), Escape cancels.
+ */
 export function ParamValue({ name, scale, raw, onChange }: { name: string; scale: ParamScale; raw: number; onChange: (raw: number) => void }) {
   const [typing, setTyping] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const cancel = useRef(false)
   const label = scale.label(raw)
-  if (typing !== null) {
-    return (
-      <input
-        className="param-value param-input"
-        aria-label={`${name} (type a value)`}
-        autoFocus
-        onFocus={(e) => e.target.select()}
-        value={typing}
-        onChange={(e) => setTyping(e.target.value)}
-        onBlur={() => setTyping(null)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            const r = parseTyped(scale, typing)
-            if (r !== null && r !== raw) onChange(r)
-            setTyping(null)
-          } else if (e.key === 'Escape') setTyping(null)
-        }}
-      />
-    )
-  }
+  const text = typing ?? label
   return (
-    <button
-      type="button"
-      className="param-value param-value-edit"
-      title="Click to type a value"
-      aria-label={`${name}: ${label}. Click to type a value`}
-      onClick={() => setTyping(label)}
-    >
-      {label}
-    </button>
+    <>
+    <input
+      className={`param-value param-input${typing === null ? '' : ' typing'}`}
+      aria-label={`${name} (type a value)`}
+      title="Click to type a value: Enter applies it, Esc cancels"
+      size={Math.max(3, text.length)}
+      value={text}
+      onFocus={(e) => {
+        cancel.current = false
+        setNote(null)
+        setTyping(label)
+        e.target.select()
+      }}
+      onChange={(e) => setTyping(e.target.value)}
+      onBlur={() => {
+        if (!cancel.current && typing !== null && typing !== label) {
+          const r = checkTyped(scale, name, typing)
+          setNote(r.note)
+          if (r.raw !== null && r.raw !== raw) onChange(r.raw)
+        }
+        setTyping(null)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+        else if (e.key === 'Escape') {
+          cancel.current = true
+          e.currentTarget.blur()
+        }
+      }}
+    />
+    {note && (
+      <div className="param-note" role="status">
+        {note}
+      </div>
+    )}
+    </>
   )
 }
 

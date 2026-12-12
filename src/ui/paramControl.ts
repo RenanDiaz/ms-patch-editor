@@ -95,3 +95,20 @@ export function parseTyped(scale: ParamScale, text: string): number | null {
   }
   return best
 }
+
+/** What typing `text` does: the raw value to apply (null = nothing), and a note for the user when it was not taken as typed. */
+export function checkTyped(scale: ParamScale, name: string, text: string): { raw: number | null; note: string | null } {
+  const t = text.trim()
+  if (!t) return { raw: null, note: null }
+  const raws = Array.from({ length: scale.steps }, (_, p) => scale.toRaw(p))
+  if (raws.some((r) => scale.label(r).toLowerCase() === t.toLowerCase())) return { raw: parseTyped(scale, t), note: null }
+  const n = parseFloat(t.replace(',', '.'))
+  const nums = raws.map((r) => parseFloat(scale.label(r))).filter((v) => !Number.isNaN(v))
+  const range = `${scale.label(raws[0])} to ${scale.label(raws[raws.length - 1])}`
+  if (Number.isNaN(n) || !nums.length) return { raw: null, note: `"${t}" is not a value of ${name} (${range}). Nothing changed.` }
+  if (n < Math.min(...nums) || n > Math.max(...nums)) return { raw: null, note: `${name} goes from ${range}: ${t} was not applied.` }
+  const raw = parseTyped(scale, t)
+  if (raw === null || parseFloat(scale.label(raw)) === n) return { raw, note: null } // "350" for 350Hz
+  return { raw, note: `${name} has no ${t}: set to the nearest, ${scale.label(raw)}.` }
+}
+

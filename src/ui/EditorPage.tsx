@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { bankReducer, canRedo, canUndo, isDirty, type BankState } from '../model/bank'
 import { dspShare, getEffect, isOS50G, maxBlocksFor, THRU_ID } from '../model/catalog'
-import { deviceBlockFor, diffPatch, effectName, undoChange, type Change } from '../model/changes'
+import { countChanges, deviceBlockFor, diffPatch, effectName, undoChange, type Change } from '../model/changes'
 import { savedView } from '../model/compare'
 import { effectInfo } from '../model/effectInfo'
 import { patchFromDevice } from '../model/fromDevice'
@@ -67,6 +67,7 @@ interface Props {
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? '⌘' : 'Ctrl+'
 /** Key values shown on each block of the chain. */
+/** Parameters shown large on a block card; the rest are shown smaller. */
 const KEY_VALUES = 3
 const NOTICE_MS = 4000
 
@@ -114,7 +115,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const sync = usePedalSync(pedal, state, dispatch, live, comparing ? saved : null)
   const dirty = isDirty(slot)
   const changes = useMemo(() => diffPatch(slot.device, slot.working), [slot.device, slot.working])
-  const changeCount = dirty ? Math.max(changes.length, 1) : 0
+  const changeCount = dirty ? Math.max(countChanges(changes), 1) : 0
   const maxBlocks = maxBlocksFor(state.firmware)
   /** Custom MS-50G OS: only patches with a chain of 6 on the pedal can be saved (usePedalSync.encodeForOS50G). */
   const chainOnPedal = pedal && slot.raw?.length === PATCH_LENGTH_OS50G ? decodePatchOS50G(slot.raw).maxFx : null
@@ -375,7 +376,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                   : { kind: 'quiet', text: 'Nothing here reaches a pedal: Save only updates this page. Connect the pedal from the start page.' }
 
   const sameAsPedal = pedalAt === state.current
-  const blockChanges = changes.filter((c) => (c.kind === 'param' || c.kind === 'bypass') && c.block === sel).length
+  const blockChanges = countChanges(changes.filter((c) => (c.kind === 'param' || c.kind === 'bypass') && c.block === sel))
   const usedByOthers = (except?: number) => patch.blocks.reduce((s, b, i) => (i === except ? s : s + dspShare(b.effectId)), 0)
 
   return (
@@ -732,21 +733,29 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                       <button className="block-name" onClick={() => dispatch({ type: 'selectBlock', index: i })} title={effectInfo(b.effectId).fullName}>
                         {name}
                       </button>
-                      <div className="kv">
-                        {thru ? (
+                      {/* Every parameter (Nancho Bass report: ATTCK was hidden): the first ones large, the rest in a compact list. */}
+                      {thru ? (
+                        <div className="kv">
                           <span>No effect</span>
-                        ) : (
-                          e?.params.slice(0, KEY_VALUES).map((pd, j) => {
-                            const changed = dev && dev.params[j] !== b.params[j]
-                            return (
-                              <span key={j} className={changed ? 'chg' : ''}>
-                                {pd.name}
-                                <b>{paramScale(pd, state.firmware).label(b.params[j])}</b>
-                              </span>
-                            )
-                          })
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        [e?.params.slice(0, KEY_VALUES), e?.params.slice(KEY_VALUES)].map((group, g) =>
+                          group?.length ? (
+                            <div key={g} className={g ? 'kv kv-more' : 'kv'}>
+                              {group.map((pd, k) => {
+                                const j = g ? KEY_VALUES + k : k
+                                const changed = dev && dev.params[j] !== b.params[j]
+                                return (
+                                  <span key={j} className={changed ? 'chg' : ''}>
+                                    {pd.name}
+                                    <b>{paramScale(pd, state.firmware).label(b.params[j])}</b>
+                                  </span>
+                                )
+                              })}
+                            </div>
+                          ) : null,
+                        )
+                      )}
                       <div className="blk-tools">
                         {!thru && (
                           <button aria-label="Copy block" title={`Copy this effect with its settings (${MOD}C)`} onClick={(ev) => { ev.stopPropagation(); copyAt(i) }}>
@@ -836,7 +845,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
 
           <aside className="changes" aria-labelledby="changes-title" ref={changesRef} tabIndex={-1}>
             <h3 id="changes-title">
-              Changes vs pedal <span className="count">{changes.length}</span>
+              Changes vs pedal <span className="count">{countChanges(changes)}</span>
             </h3>
             {changes.length === 0 ? (
               <p className="muted">{dirty ? 'Only hidden values differ. Save or revert.' : `None. ${num} matches what the pedal has saved.`}</p>
@@ -926,7 +935,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
             const bytes = state.slots.map((s) => s.raw ?? [])
             pairs.forEach(([a, b]) => (bytes[b] = state.slots[a].raw ?? []))
             try {
-              return await sync.restoreBank(bytes, pairs.map(([, b]) => b), () => {}, () => false)
+              const label = transfer === 'copy' ? `Copying ${pad2(from + 1)} to ${pad2(to + 1)}…` : `Swapping ${pad2(from + 1)} and ${pad2(to + 1)}…`
+              return await sync.restoreBank(bytes, pairs.map(([, b]) => b), () => {}, () => false, label)
             } catch (e) {
               return [{ slot: to, ok: false, message: (e as Error).message }]
             }

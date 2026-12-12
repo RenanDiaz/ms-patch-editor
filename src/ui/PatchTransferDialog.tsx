@@ -26,7 +26,10 @@ interface Props {
  * test: building patch B from A meant rebuilding blocks by hand). Shows what
  * gets replaced before writing; each written slot is read back.
  */
-export function PatchTransferDialog({ mode, from, patches, blocked, writesPedal, onRun, onClose }: Props) {
+export function PatchTransferDialog({ mode, from, patches: live, blocked, writesPedal, onRun, onClose }: Props) {
+  // The bank as it was when the dialog opened: while writing, the slots change under it, and the
+  // title and summary must keep describing what was asked (Nancho Bass report, second test).
+  const [patches] = useState(live)
   const [to, setTo] = useState<number | null>(null)
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<TransferResult[] | null>(null)
@@ -44,7 +47,10 @@ export function PatchTransferDialog({ mode, from, patches, blocked, writesPedal,
   const failed = results?.filter((r) => !r.ok) ?? []
   return (
     <Modal className="bank-dialog transfer-dialog" labelledBy="transfer-title" onCancel={() => !running && onClose()} lockEscape={running}>
-      <h2 id="transfer-title">{title}</h2>
+      {/* After writing, the heading names slots only: the names just traded places (third test). */}
+      <h2 id="transfer-title">
+        {results ? (mode === 'copy' ? `Copy ${pad2(from + 1)} to ${pad2(to! + 1)}` : `Swap ${pad2(from + 1)} and ${pad2(to! + 1)}`) : title}
+      </h2>
       {results ? (
         <>
           <p role="status">
@@ -82,7 +88,15 @@ export function PatchTransferDialog({ mode, from, patches, blocked, writesPedal,
               i === from ? null : (
                 <li key={i}>
                   <label>
-                    <input type="radio" name="transfer-to" checked={to === i} onChange={() => setTo(i)} disabled={running} />{' '}
+                    <input
+                      type="radio"
+                      name="transfer-to"
+                      value={i}
+                      aria-label={`${pad2(i + 1)} ${p.name}`}
+                      checked={to === i}
+                      onChange={() => setTo(i)}
+                      disabled={running}
+                    />{' '}
                     <span className="num">{pad2(i + 1)}</span> {p.name} <ChainSquares patch={p} />
                   </label>
                 </li>
@@ -104,7 +118,7 @@ export function PatchTransferDialog({ mode, from, patches, blocked, writesPedal,
             </p>
           )}
           {blocked && <p className="bad">{blocked}</p>}
-          {running && <p role="status">Writing…</p>}
+          {running && <p role="status">{mode === 'copy' ? `Copying to ${pad2(to! + 1)}…` : `Swapping ${pad2(from + 1)} and ${pad2(to! + 1)}…`}</p>}
           <div className="row">
             <button className="primary" onClick={run} disabled={to === null || running || !!blocked} data-autofocus>
               {to === null ? `${verb}…` : mode === 'copy' ? `Copy to ${pad2(to + 1)}` : `Swap with ${pad2(to + 1)}`}
