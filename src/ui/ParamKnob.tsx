@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { ParamDef } from '../protocol/effectTypes'
-import { paramKind, parseTyped, type ParamScale } from './paramControl'
+import { checkTyped, paramKind, type ParamScale } from './paramControl'
 import { useParamControl } from './useParamControl'
 
 export interface ParamProps {
@@ -153,10 +153,12 @@ export function ParamWas({ text }: { text: string | null }) {
  */
 export function ParamValue({ name, scale, raw, onChange }: { name: string; scale: ParamScale; raw: number; onChange: (raw: number) => void }) {
   const [typing, setTyping] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   const cancel = useRef(false)
   const label = scale.label(raw)
   const text = typing ?? label
   return (
+    <>
     <input
       className={`param-value param-input${typing === null ? '' : ' typing'}`}
       aria-label={`${name} (type a value)`}
@@ -165,14 +167,16 @@ export function ParamValue({ name, scale, raw, onChange }: { name: string; scale
       value={text}
       onFocus={(e) => {
         cancel.current = false
+        setNote(null)
         setTyping(label)
         e.target.select()
       }}
       onChange={(e) => setTyping(e.target.value)}
       onBlur={() => {
-        if (!cancel.current && typing !== null) {
-          const r = parseTyped(scale, typing)
-          if (r !== null && r !== raw) onChange(r)
+        if (!cancel.current && typing !== null && typing !== label) {
+          const r = checkTyped(scale, name, typing)
+          setNote(r.note)
+          if (r.raw !== null && r.raw !== raw) onChange(r.raw)
         }
         setTyping(null)
       }}
@@ -184,6 +188,12 @@ export function ParamValue({ name, scale, raw, onChange }: { name: string; scale
         }
       }}
     />
+    {note && (
+      <div className="param-note" role="status">
+        {note}
+      </div>
+    )}
+    </>
   )
 }
 

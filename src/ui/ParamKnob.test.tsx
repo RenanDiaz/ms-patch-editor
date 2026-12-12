@@ -45,6 +45,14 @@ describe('ParamKnob', () => {
     fireEvent.change(input, { target: { value: '80' } })
     fireEvent.blur(input)
     expect(onChange).toHaveBeenLastCalledWith(80)
+    // Out of range or not a value: nothing is applied, and the field says why.
+    for (const [typed, said] of [['999', /Level goes from 0 to 150: 999 was not applied/], ['abc', /"abc" is not a value of Level/]] as const) {
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: typed } })
+      fireEvent.blur(input)
+      expect(screen.getByRole('status').textContent).toMatch(said)
+    }
+    expect(onChange).toHaveBeenCalledTimes(2)
   })
 
   it('double-click, Alt+click and Delete on the knob reset to the default', () => {

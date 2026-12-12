@@ -135,6 +135,8 @@ describe('patch name limit', () => {
     input.setSelectionRange(10, 10)
     fireEvent.keyDown(input, { key: 's' })
     expect(screen.getByText(/The pedal allows 10 characters: “s” was not added/)).toBeInTheDocument()
+    fireEvent.keyDown(input, { key: 'x' })
+    expect(screen.getByText(/The pedal allows 10 characters: “sx” was not added/)).toBeInTheDocument()
   })
 })
 

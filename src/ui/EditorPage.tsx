@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { bankReducer, canRedo, canUndo, isDirty, type BankState } from '../model/bank'
 import { dspShare, getEffect, isOS50G, maxBlocksFor, THRU_ID } from '../model/catalog'
-import { deviceBlockFor, diffPatch, effectName, undoChange, type Change } from '../model/changes'
+import { countChanges, deviceBlockFor, diffPatch, effectName, undoChange, type Change } from '../model/changes'
 import { savedView } from '../model/compare'
 import { effectInfo } from '../model/effectInfo'
 import { patchFromDevice } from '../model/fromDevice'
@@ -115,7 +115,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const sync = usePedalSync(pedal, state, dispatch, live, comparing ? saved : null)
   const dirty = isDirty(slot)
   const changes = useMemo(() => diffPatch(slot.device, slot.working), [slot.device, slot.working])
-  const changeCount = dirty ? Math.max(changes.length, 1) : 0
+  const changeCount = dirty ? Math.max(countChanges(changes), 1) : 0
   const maxBlocks = maxBlocksFor(state.firmware)
   /** Custom MS-50G OS: only patches with a chain of 6 on the pedal can be saved (usePedalSync.encodeForOS50G). */
   const chainOnPedal = pedal && slot.raw?.length === PATCH_LENGTH_OS50G ? decodePatchOS50G(slot.raw).maxFx : null
@@ -935,7 +935,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
             const bytes = state.slots.map((s) => s.raw ?? [])
             pairs.forEach(([a, b]) => (bytes[b] = state.slots[a].raw ?? []))
             try {
-              return await sync.restoreBank(bytes, pairs.map(([, b]) => b), () => {}, () => false)
+              const label = transfer === 'copy' ? `Copying ${pad2(from + 1)} to ${pad2(to + 1)}…` : `Swapping ${pad2(from + 1)} and ${pad2(to + 1)}…`
+              return await sync.restoreBank(bytes, pairs.map(([, b]) => b), () => {}, () => false, label)
             } catch (e) {
               return [{ slot: to, ok: false, message: (e as Error).message }]
             }

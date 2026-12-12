@@ -242,9 +242,18 @@ describe('bank backup and restore (simulated pedal)', () => {
     openBankMenu()
     fireEvent.click(screen.getByRole('menuitem', { name: /Swap this patch with/ }))
     const dialog = await screen.findByRole('dialog', { hidden: true })
-    fireEvent.click(within(dialog).getAllByRole('radio', { hidden: true })[0]) // slot 01
+    const radio = within(dialog).getAllByRole('radio', { hidden: true })[0] // slot 01
+    expect(radio.getAttribute('aria-label')).toMatch(/^01 /)
+    fireEvent.click(radio)
+    const title = within(dialog).getByRole('heading', { hidden: true }).textContent
+    const summary = dialog.querySelector('.transfer-preview')!.textContent
     fireEvent.click(within(dialog).getByRole('button', { name: 'Swap with 01', hidden: true }))
+    // While writing: the title and summary keep what was asked, Cancel is off, and the status says what is written.
+    expect(within(dialog).getByText('Swapping 28 and 01…')).toBeInTheDocument()
+    expect((within(dialog).getByRole('button', { name: 'Cancel', hidden: true }) as HTMLButtonElement).disabled).toBe(true)
     await waitFor(() => expect(within(dialog).getByText(/Swapped 28 and 01, both checked/)).toBeInTheDocument())
+    expect(within(dialog).getByRole('heading', { hidden: true }).textContent).toBe(title)
+    expect(summary).not.toMatch(/gets “(.*)” and .* gets “\1”/)
     expect(pedal.memory[0]).toEqual(original[active])
     expect(pedal.memory[active]).toEqual(original[0])
   })
