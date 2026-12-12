@@ -26,6 +26,8 @@ export function formatParam(def: ParamDef, raw: number, firmware: number): strin
     const idx = table.values.indexOf(raw)
     return idx >= 0 ? table.labels[idx] : `? (${raw})`
   }
+  const extra = def.extraLabels?.[raw]
+  if (extra !== undefined) return extra
   const d = def.disp
   if (typeof d === 'number') {
     const r = def.dispr

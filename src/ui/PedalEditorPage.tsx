@@ -22,6 +22,7 @@ type Phase =
   | { kind: 'error'; message: string }
   | { kind: 'ready'; session: PedalSession; initial: BankState; ports: string }
 
+
 /**
  * The editor on the real pedal: connect, read the 50 patches, edit with live
  * listening (or without), Save, Revert; changes made on the pedal are

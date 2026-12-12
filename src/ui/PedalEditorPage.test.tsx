@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import cap from '../protocol/__fixtures__/ms60b-bank-2026-11-10-fw2.10.json'
+import os50gBank from '../protocol/__fixtures__/os50g-bank-2026-12-06-fw3.10.json'
 import { isAllowedReadMessage } from '../protocol/messages'
 import { decodePatch60B } from '../protocol/patch60b'
 import { fakePedal } from '../test/fakePedal'
@@ -442,5 +443,154 @@ describe('compare with the saved version (simulated pedal, spec P5)', () => {
     await waitFor(() => expect(pedal.program).toBe(5))
     expect(pedal.memory[active]).toEqual(original[active])
     expect(compareBtn()).toHaveAttribute('aria-pressed', 'false')
+  })
+})
+
+describe('PedalEditorPage on the custom OS50G firmware (3.10)', () => {
+  const open = async (pedal: ReturnType<typeof fakePedal>) => {
+    render(
+      <PedalEditorPage
+        sessionOptions={fast}
+        connect={async () => ({ transport: pedal.transport, inputName: 'ZOOM MS Series', outputName: 'ZOOM MS Series' })}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }))
+    await screen.findByText(/MS-60B · firmware 3.10 · custom MS-50G OS · USB/)
+    pedal.sent.length = 0
+  }
+  const saveButton = () => screen.getAllByRole('button').find((b) => b.textContent?.trim().startsWith('Save'))! as HTMLButtonElement
+  const editFirstKnob = async () => {
+    fireEvent.keyDown(screen.getAllByRole('slider')[0], { key: 'ArrowUp' })
+    await screen.findByText(/1 unsaved change/)
+  }
+
+  it('opens with 6 blocks and Live on; a knob of slots 1-3 goes live with 0x31', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    await open(pedal)
+    expect(screen.getByRole('region', { name: 'Effect chain' }).querySelectorAll(':scope > .blk').length).toBe(6)
+    const liveBtn = screen.getByRole('button', { name: /Live/ }) as HTMLButtonElement
+    expect(liveBtn.disabled).toBe(false)
+    expect(liveBtn.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /Bank/ }))
+    for (const name of [/Copy this patch to/, /Swap this patch with/, /Restore bank from file/]) {
+      expect((screen.getByRole('menuitem', { name }) as HTMLButtonElement).disabled).toBe(false)
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Bank/ }))
+    await editFirstKnob()
+    await waitFor(() => expect(writes(pedal.sent).length).toBe(1))
+    const [m] = writes(pedal.sent)
+    expect([m[4], m[5], m[6], m.length]).toEqual([0x31, 0, 2, 10])
+  })
+
+  it('Live: a knob of slot 4 sends the whole patch (0x28, 146 bytes) and waits until the pedal has loaded it', async () => {
+    const pedal = fakePedal({ firmware: 'os50g', loadPolls: 2 })
+    await open(pedal)
+    fireEvent.keyDown(window, { key: '4' })
+    await editFirstKnob()
+    await waitFor(() => expect(writes(pedal.sent).length).toBe(1))
+    const [m] = writes(pedal.sent)
+    expect([m[4], m.length]).toEqual([0x28, 146])
+    await waitFor(() => expect(pedal.buffer).toEqual(m))
+    // It read the buffer until it matched (2 old answers first), and kept the edit (no conflict, still 1 change).
+    await act(async () => new Promise((r) => setTimeout(r, 1300)))
+    expect(screen.getByText(/1 unsaved change/)).toBeTruthy()
+    expect(writes(pedal.sent).length).toBe(1)
+  })
+
+  it('Live: leaving the patch without saving puts the original back before switching', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    await open(pedal)
+    const start = pedal.program
+    const original = pedal.memory[start].slice()
+    await editFirstKnob()
+    await waitFor(() => expect(writes(pedal.sent).length).toBe(1))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${String(start + 2).padStart(2, '0')}\\s`) }))
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`Revert and open ${String(start + 2).padStart(2, '0')}`), hidden: true }))
+    await waitFor(() => expect(pedal.program).toBe(start + 1))
+    const w = writes(pedal.sent)
+    expect(w.at(-1)).toEqual(original)
+    expect(pedal.memory[start]).toEqual(original)
+  })
+
+  it('Save on a patch with a chain of 6: 0x28, waits for the edit buffer, 0x32, read back', async () => {
+    const pedal = fakePedal({ firmware: 'os50g', loadPolls: 1 }) // starts on patch 34, chain of 6
+    await open(pedal)
+    await editFirstKnob()
+    expect(saveButton().disabled).toBe(false)
+    fireEvent.click(saveButton())
+    await screen.findByText(/Saved to 34 ✓/)
+    const w = writes(pedal.sent)
+    expect(w.map((m) => m[4])).toEqual([0x28, 0x32])
+    expect(w[0].length).toBe(146)
+    expect(pedal.memory[33]).toEqual(w[0])
+    expect(screen.getByText(/No unsaved changes/)).toBeTruthy()
+  })
+
+  it('Save and Live are blocked on a patch whose chain on the pedal is not 6', async () => {
+    const pedal = fakePedal({ firmware: 'os50g', current: 1 }) // patch 2: Ba GEQ, chain of 1
+    await open(pedal)
+    await editFirstKnob()
+    expect(await screen.findByText(/Live: on the pedal this patch has a chain of 1 slot/)).toBeTruthy()
+    expect(saveButton().disabled).toBe(true)
+    expect(screen.getByText(/has a chain of 1 slot\./)).toBeTruthy()
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await act(async () => new Promise((r) => setTimeout(r, 50)))
+    expect(writes(pedal.sent)).toEqual([])
+  })
+
+  const bank50 = os50gBank.patches.map(bytes)
+  const START = 33 // fakePedal os50g starts on patch 34, a chain of 6
+  const copyTo = async (radio: number, label: string) => {
+    fireEvent.click(screen.getByRole('button', { name: /Bank/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Copy this patch to/ }))
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    fireEvent.click(within(dialog).getAllByRole('radio', { hidden: true })[radio])
+    fireEvent.click(within(dialog).getByRole('button', { name: `Copy to ${label}`, hidden: true }))
+    return dialog
+  }
+
+  it('Copy to a patch with a chain of 6: validated write (0x28, wait, 0x32), checked, back to the open patch', async () => {
+    const pedal = fakePedal({ firmware: 'os50g', loadPolls: 1 })
+    await open(pedal)
+    const dialog = await copyTo(5, '06') // slot 06, a chain of 6
+    await waitFor(() => expect(within(dialog).getByText(/Copied to 06 and checked on the pedal/)).toBeInTheDocument())
+    expect(pedal.memory[5]).toEqual(bank50[START])
+    expect(writes(pedal.sent).map((m) => [m[4], m.length])).toEqual([[0x28, 146], [0x32, 15]])
+    expect(pedal.program).toBe(START)
+  })
+
+  it('Copy to a patch whose chain is not 6 is refused, sending nothing', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    await open(pedal)
+    const dialog = await copyTo(1, '02') // slot 02, a chain of 1
+    await waitFor(() => expect(dialog.textContent).toMatch(/chain of 1 slot\./))
+    expect(writes(pedal.sent)).toEqual([])
+    expect(pedal.memory[1]).toEqual(bank50[1])
+  })
+
+  it('Restore from a 3.10 backup writes chains of 6, refuses the rest; a factory backup is refused', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    await open(pedal)
+    const backup = { format: 'ms60b-capture/1', patches: os50gBank.patches.map((h, i) => (i === 10 ? os50gBank.patches[16] : i === 1 ? os50gBank.patches[5] : h)) }
+    const input = document.querySelector('input[type=file]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify(backup)], 'b.json', { type: 'application/json' })] } })
+    const dialog = await screen.findByRole('dialog', { hidden: true })
+    fireEvent.click(screen.getByRole('button', { name: /Restore 2 patches/, hidden: true }))
+    await waitFor(() => expect(dialog.textContent).toMatch(/1 of 2 patches restored/))
+    expect(dialog.textContent).toMatch(/chain of 1 slot\./)
+    expect(pedal.memory[10]).toEqual(bank50[16])
+    expect(pedal.memory[1]).toEqual(bank50[1])
+    expect(writes(pedal.sent).filter((m) => m[4] === 0x32).map((m) => m[8])).toEqual([10])
+    expect(pedal.program).toBe(START)
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+  })
+
+  it('a backup of the factory firmware cannot be restored on the 3.10', async () => {
+    const pedal = fakePedal({ firmware: 'os50g' })
+    await open(pedal)
+    const input = document.querySelector('input[type=file]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [new File([JSON.stringify(cap)], 'b.json', { type: 'application/json' })] } })
+    expect(await screen.findByText(/backup is for the factory MS-60B firmware/)).toBeInTheDocument()
+    expect(writes(pedal.sent)).toEqual([])
   })
 })

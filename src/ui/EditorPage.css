@@ -115,7 +115,7 @@
 .work { padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 20px; min-width: 0; min-height: 0; position: relative; overflow: auto; }
 
 /* chain */
-.chain { display: grid; grid-template-columns: 28px repeat(4, minmax(0, 1fr)) 36px; align-items: stretch; position: relative; }
+.chain { display: grid; grid-template-columns: 28px repeat(var(--blocks, 4), minmax(0, 1fr)) 36px; align-items: stretch; position: relative; }
 .cable { position: absolute; left: 22px; right: 30px; top: 50%; height: 4px; background: var(--line); }
 .io { align-self: center; font: 700 13px var(--ui); color: var(--muted); text-align: center; position: relative; }
 .blk { position: relative; margin: 0 6px; background: var(--panel); border: 2px solid var(--line); border-radius: 10px;
@@ -124,6 +124,7 @@
 .blk-in { padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .blk-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
 .blk-cat { white-space: nowrap; }
+.dsp-full { padding: 0 5px; border-radius: 4px; background: var(--bad, #c0392b); color: #1b1b1b; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .editor .sw { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; border-radius: 999px; font-size: 13px; }
 .sw i { width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
 .editor .block-name { background: none; border: 0; padding: 0; text-align: left; font: 700 32px/1 var(--big); letter-spacing: .02em;

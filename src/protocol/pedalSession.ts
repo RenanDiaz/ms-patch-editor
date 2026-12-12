@@ -11,6 +11,11 @@ import { withApprovedWrites } from '../transport/approvedWrites'
 import { readOnly } from '../transport/readOnlyGuard'
 import { parseParamEdit, parseProgramChange, programChange, requestCurrentProgram, requestPatch, type ParamEditEvent } from './messages'
 import { isPatchData60B } from './patch60b'
+import { canSave, canWrite, isPatchDataFor, isPatchDataOS50G, UnsupportedFirmwareError, variantLabel, type PedalVariant } from './variant'
+import { diffApartFromPedalBitsOS50G } from './patchOS50G'
+import { saveApprovalOS50G, writeSlotOS50G, type WriteResultOS50G, type WriteTimingOS50G } from './writeOS50G'
+
+export { UnsupportedFirmwareError }
 import { MidiSession, writeApproval, writeSlot, type SessionOptions, type WriteResult } from './s3'
 import { scanBank, type BankCapture, type LogEntry, type ScanOptions } from './scanBank'
 
@@ -43,6 +48,10 @@ export type PedalEvent = { type: 'program'; slot: number } | ({ type: 'param' } 
 
 const LOG_LIMIT = 2000
 
+/** Custom MS-50G OS: how often and how long a live 0x28 is read back until the pedal has loaded it. */
+const LOAD_POLL_MS = 250
+const LOAD_MAX_MS = 10000
+
 export class PedalSession {
   private readonly io: MidiTransport
   private readonly raw: MidiTransport
@@ -58,6 +67,9 @@ export class PedalSession {
   readonly log: LogEntry[] = []
   /** Pedal's active patch as last known (scan start, our own Program Changes, or the pedal's C0). */
   activeProgram: number | null = null
+  /** Firmware family seen by the last scan; null until then. Writes need 'ms60b' (shared/README.md §7). */
+  variant: PedalVariant | null = null
+  private version = ''
 
   private readonly opts: SessionOptions & Pick<ScanOptions, 'gapMs' | 'timeoutMs' | 'sleep'>
 
@@ -96,6 +108,16 @@ export class PedalSession {
     return () => this.listeners.delete(l)
   }
 
+  /** Throws unless the scanned firmware is one the app writes to (factory MS-60B, 105-byte patches). */
+  private assertWritable(allowed: (v: PedalVariant | null) => boolean = canWrite) {
+    if (allowed(this.variant)) return
+    throw new UnsupportedFirmwareError(
+      this.variant
+        ? `This pedal is an ${variantLabel(this.variant, this.version)}. The editor cannot write to it yet: nothing was sent.`
+        : 'The pedal has not been read yet: nothing was sent.',
+    )
+  }
+
   /** Runs operations one at a time; pedal events are ignored while one runs. */
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
     const run = async () => {
@@ -120,6 +142,8 @@ export class PedalSession {
       const cap = await scanBank(this.io, { ...this.opts, onProgress })
       this.log.push(...cap.log)
       this.activeProgram = cap.originalProgram
+      this.variant = cap.variant
+      this.version = cap.identity.version
       return cap
     })
   }
@@ -131,7 +155,7 @@ export class PedalSession {
       const back = this.activeProgram
       try {
         if (back !== slot) await s.send(programChange(slot))
-        return Array.from(await s.request(requestPatch(), isPatchData60B, `patch ${slot + 1}`))
+        return Array.from(await s.request(requestPatch(), this.variant ? isPatchDataFor(this.variant) : isPatchData60B, `patch ${slot + 1}`))
       } finally {
         if (back !== null && back !== slot) await s.send(programChange(back)).catch(() => undefined)
         s.close()
@@ -160,6 +184,10 @@ export class PedalSession {
   sendLive(slot: number, messages: readonly Uint8Array[], label = 'Live'): Promise<void> {
     if (messages.length === 0) return Promise.resolve()
     return this.exclusive(async () => {
+      this.assertWritable()
+      const patchOk = isPatchDataFor(this.variant!)
+      const bad = messages.find((m) => m[4] === 0x28 && !patchOk(m))
+      if (bad) throw new UnsupportedFirmwareError(`A ${bad.length}-byte patch does not fit this pedal: nothing was sent.`)
       // The edit buffer belongs to whatever patch the pedal is on: confirm it is `slot` first.
       const check = new MidiSession(this.io, this.log, this.t0, this.opts)
       let now: number
@@ -178,18 +206,55 @@ export class PedalSession {
       const s = new MidiSession(io, this.log, this.t0, { ...this.opts, gapMs: Math.min(this.opts.gapMs ?? 10, 10) })
       try {
         for (const m of messages) await s.send(m)
+        // Custom MS-50G OS: the pedal loads a 0x28 from flash (500 ms in S4, seconds for heavy chains).
+        // Until it has, reading the buffer gives the old patch, and leaving it could keep half a chain.
+        const last = [...messages].reverse().find((m) => m[4] === 0x28)
+        if (this.variant === 'os50g' && last) await this.waitLoaded(s, last)
       } finally {
         s.close()
       }
     })
   }
 
-  /** Save: C0 slot, 0x28, 0x32, ack, read back from memory (writeSlot, S3). The pedal ends on `slot`. */
+  /** Polls 0x29 until the edit buffer holds `sent` (apart from the bits the pedal sets itself). */
+  private async waitLoaded(s: MidiSession, sent: ArrayLike<number>) {
+    const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+    let diff: number[] = []
+    for (let waited = 0; waited <= LOAD_MAX_MS; waited += LOAD_POLL_MS) {
+      await sleep(LOAD_POLL_MS)
+      const buf = await s.request(requestPatch(), isPatchDataOS50G, 'edit buffer')
+      diff = diffApartFromPedalBitsOS50G(buf, sent)
+      if (!diff.length) return
+    }
+    throw new Error(`The pedal did not load the patch it was sent (bytes ${diff.join(', ')} differ after ${LOAD_MAX_MS / 1000} s).`)
+  }
+
+  /** Save: C0 slot, 0x28, 0x32, ack, read back from memory (writeSlot, S3). The pedal ends on `slot`. Factory MS-60B only. */
   save(slot: number, bytes: ArrayLike<number>): Promise<WriteResult> {
     return this.exclusive(async () => {
+      this.assertWritable((v) => v === 'ms60b')
+      if (!isPatchData60B(bytes)) throw new UnsupportedFirmwareError('Not a 105-byte MS-60B patch: nothing was sent.')
       const r = await writeSlot({ transport: this.raw, log: this.log, t0: this.t0, opts: this.opts }, slot, bytes, writeApproval(slot, bytes, `Guardar en la ranura ${slot + 1}`))
       this.activeProgram = slot
       return r
+    })
+  }
+
+  /**
+   * Save on the custom MS-50G OS (writeOS50G.ts): C0 slot, wait, 0x28, poll 0x29
+   * until identical, then 0x32 and read back; if the pedal changed what it got,
+   * no 0x32 and `original` goes back to the edit buffer. The pedal ends on `slot`.
+   */
+  saveOS50G(slot: number, bytes: ArrayLike<number>, original: ArrayLike<number>, timing?: WriteTimingOS50G): Promise<WriteResultOS50G> {
+    return this.exclusive(async () => {
+      this.assertWritable((v) => v === 'os50g' && canSave(v))
+      if (!isPatchDataOS50G(bytes) || !isPatchDataOS50G(original)) throw new UnsupportedFirmwareError('Not a 146-byte patch: nothing was sent.')
+      const ctx = { transport: this.raw, log: this.log, t0: this.t0, opts: this.opts }
+      try {
+        return await writeSlotOS50G(ctx, slot, bytes, original, saveApprovalOS50G(slot, bytes, `Save to patch ${slot + 1}`), timing)
+      } finally {
+        this.activeProgram = slot
+      }
     })
   }
 
@@ -198,7 +263,7 @@ export class PedalSession {
    * when the page is closing (no awaiting possible). Not verified.
    */
   emergencyRestore(slot: number, bytes: ArrayLike<number>) {
-    if (this.closed || this.activeProgram !== slot) return
+    if (this.closed || this.activeProgram !== slot || !canWrite(this.variant) || !isPatchDataFor(this.variant!)(bytes)) return
     const m = Uint8Array.from(bytes)
     withApprovedWrites(this.raw, { label: 'Restore on close', writes: [m] }).send(m)
   }

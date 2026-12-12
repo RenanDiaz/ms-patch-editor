@@ -26,7 +26,7 @@ import {
   requestPatch,
   type IdentityReply,
 } from './messages'
-import { DEVICE_ID_60B, isPatchData60B } from './patch60b'
+import { isPatchDataFor, variantOf, type PedalVariant } from './variant'
 
 export interface LogEntry {
   /** ms since scan start */
@@ -37,8 +37,10 @@ export interface LogEntry {
 
 export interface BankCapture {
   identity: IdentityReply
+  /** Firmware family from the identity: 'ms60b' (105-byte patches) or 'os50g' (146-byte patches). */
+  variant: PedalVariant
   originalProgram: number
-  /** Raw 105-byte patch messages, index = slot. */
+  /** Raw patch messages (105 or 146 bytes, by variant), index = slot. */
   patches: number[][]
   log: LogEntry[]
 }
@@ -108,7 +110,8 @@ export async function scanBank(transport: MidiTransport, opts: ScanOptions = {})
   try {
     const idMsg = await request(identityRequest(), (r) => parseIdentityReply(r) !== null, 'Identity Reply')
     const identity = parseIdentityReply(idMsg)!
-    if (identity.manufacturer !== 0x52 || identity.deviceId !== DEVICE_ID_60B) {
+    const variant = variantOf(identity)
+    if (!variant) {
       throw new ScanError(
         `not an MS-60B: manufacturer 0x${identity.manufacturer.toString(16)}, device 0x${identity.deviceId.toString(16)}`,
       )
@@ -118,6 +121,7 @@ export async function scanBank(transport: MidiTransport, opts: ScanOptions = {})
     const pcMsg = await request(requestCurrentProgram(), (r) => parseProgramChange(r) !== null, 'current program')
     originalProgram = parseProgramChange(pcMsg)!
 
+    const isPatch = isPatchDataFor(variant)
     const patches: number[][] = []
     for (let slot = 0; slot < PATCH_SLOTS; slot++) {
       opts.onProgress?.(slot)
@@ -125,15 +129,15 @@ export async function scanBank(transport: MidiTransport, opts: ScanOptions = {})
       await send(programChange(slot))
       let data: MidiMessage
       try {
-        data = await request(requestPatch(), isPatchData60B, `patch ${slot}`)
+        data = await request(requestPatch(), isPatch, `patch ${slot}`)
       } catch (e) {
         if (!(e instanceof ScanError)) throw e
-        data = await request(requestPatch(), isPatchData60B, `patch ${slot} (retry)`)
+        data = await request(requestPatch(), isPatch, `patch ${slot} (retry)`)
       }
       patches.push(Array.from(data))
     }
     opts.onProgress?.(PATCH_SLOTS)
-    return { identity, originalProgram, patches, log }
+    return { identity, variant, originalProgram, patches, log }
   } finally {
     if (changedProgram && originalProgram !== null) {
       try {

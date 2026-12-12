@@ -76,3 +76,15 @@ describe('parameter help', () => {
     expect(name).toHaveAttribute('title', 'Level: Output level of the effect.')
   })
 })
+
+describe('list with a value it does not have', () => {
+  it('shows the raw value ("? (6)"), not the first entry; a listed value still shows its label', () => {
+    const cab = param('SVT', 'CAB')
+    const { rerender } = render(<ParamKnob def={cab} raw={6} firmware={FW} onChange={() => {}} />)
+    const sel = screen.getByRole('combobox', { name: 'CAB (list)' }) as HTMLSelectElement
+    expect(sel.selectedOptions[0].textContent).toBe('? (6)')
+    rerender(<ParamKnob def={cab} raw={16} firmware={FW} onChange={() => {}} />)
+    expect(sel.selectedOptions[0].textContent).toBe('AG 8x10')
+    expect(Array.from(sel.options).some((o) => o.textContent === '? (6)')).toBe(false)
+  })
+})

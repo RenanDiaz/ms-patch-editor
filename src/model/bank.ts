@@ -1,5 +1,6 @@
-import { decodePatch60B } from '../protocol/patch60b'
-import { canSave, MAX_BLOCKS, patchesEqual, type Patch } from './patch'
+import { decodePatch60B, PATCH_LENGTH_60B } from '../protocol/patch60b'
+import { maxBlocksFor } from './catalog'
+import { canSave, patchesEqual, type Patch } from './patch'
 
 /** Spec §3: each patch has the pedal's copy and the app's working copy. */
 export interface Slot {
@@ -75,7 +76,7 @@ export function initBank(firmware: number, patches: Patch[], raws?: number[][]):
 
 export const isDirty = (s: Slot): boolean => !patchesEqual(s.device, s.working)
 
-const clampBlock = (i: number, p: Patch) => Math.max(0, Math.min(i, p.blocks.length - 1, MAX_BLOCKS - 1))
+const clampBlock = (i: number, p: Patch) => Math.max(0, Math.min(i, p.blocks.length - 1))
 
 function replaceSlot(state: BankState, index: number, slot: Slot): BankState {
   return { ...state, slots: state.slots.map((s, i) => (i === index ? slot : s)) }
@@ -122,14 +123,17 @@ function step(state: BankState, dir: 'undo' | 'redo'): BankState {
  */
 function save(state: BankState): BankState {
   const slot = state.slots[state.current]
-  const check = canSave(slot.working)
+  const check = canSave(slot.working, maxBlocksFor(state.firmware))
   if (!check.ok) return { ...state, saveError: check.reason ?? 'This patch cannot be saved.' }
   return { ...replaceSlot(state, state.current, { ...slot, device: slot.working }), saveError: null }
 }
 
-/** The effect the pedal has selected in this patch (focus bits of the bytes read), or 0. */
+/**
+ * The effect the pedal has selected in this patch (focus bits of the bytes read), or 0.
+ * 146-byte patches (custom MS-50G OS): 0, the meaning of their bits is not verified (ms-tests README §3).
+ */
 export function focusOf(slot: Slot): number {
-  if (!slot.raw) return 0
+  if (!slot.raw || slot.raw.length !== PATCH_LENGTH_60B) return 0
   const f = decodePatch60B(slot.raw).focus
   return Math.max(0, Math.min(f, slot.working.blocks.length - 1))
 }

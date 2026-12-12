@@ -43,6 +43,17 @@ export function paramScale(def: ParamDef, firmware: number): ParamScale {
     }
   }
   const max = def.range.max
+  const extra = def.extraLabels ? Object.keys(def.extraLabels).map(Number) : []
+  if (extra.length) {
+    // 0..max, then the values the pedal writes itself (custom MS-50G OS: a "_" amp's own cabinet).
+    const values = [...Array.from({ length: max + 1 }, (_, i) => i), ...extra]
+    return {
+      steps: values.length,
+      toRaw: (pos) => values[clamp(pos, 0, values.length - 1)],
+      toPos: (raw) => (values.includes(raw) ? values.indexOf(raw) : clamp(raw, 0, max)),
+      label,
+    }
+  }
   return { steps: max + 1, toRaw: (pos) => clamp(pos, 0, max), toPos: (raw) => clamp(raw, 0, max), label }
 }
 

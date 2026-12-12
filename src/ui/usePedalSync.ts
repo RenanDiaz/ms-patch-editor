@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch } from 'react'
 import { bankReducer, isDirty, type BankAction, type BankState } from '../model/bank'
 import { patchFromDevice } from '../model/fromDevice'
+import { chainLengthText, encodeForOS50G, OS50G_CHAIN } from '../model/encodeOS50G'
 import { liveMessages, toEncodable } from '../model/liveDiff'
 import { patchesEqual, type Patch } from '../model/patch'
 import { encodePatch60B } from '../protocol/patch60b'
+import { decodePatchOS50G } from '../protocol/patchOS50G'
 import { WrongPatchError, type PedalSession } from '../protocol/pedalSession'
+import { isPatchDataFor, isPatchDataOS50G } from '../protocol/variant'
 import { diffOffsets } from '../protocol/s3'
 import type { BankCapture } from '../protocol/scanBank'
 import { clearPending, readPending, writePending, type PendingRestore } from './pendingRestore'
@@ -145,9 +148,11 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
 
   // Offer to restore a slot left edited by a previous session that ended abruptly.
   useEffect(() => {
-    if (!pedal) return
+    if (!pedal?.variant) return
     const p = readPending()
     if (!p) return
+    // A note left by the other firmware (105 vs 146 bytes) cannot be written back here.
+    if (!isPatchDataFor(pedal.variant)(p.raw)) return clearPending(p.slot)
     const now = stateRef.current.slots[p.slot]?.raw
     if (now && diffOffsets(now, p.raw).length === 0) clearPending(p.slot)
     else setPendingState(p)
@@ -323,6 +328,30 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
     })
   }
 
+  /**
+   * Custom MS-50G OS: writes bytes to a slot with the validated sequence
+   * (PedalSession.saveOS50G). Only chains of 6, both what is written and what
+   * the slot holds now (other lengths are not tested). Throws if not stored.
+   */
+  const writeOS50G = async (slot: number, bytes: readonly number[] | Uint8Array) => {
+    if (!pedal) throw new Error('No pedal connected.')
+    const original = stateRef.current.slots[slot].raw
+    if (!original) throw new Error('No bytes were read from the pedal for this patch.')
+    if (!isPatchDataOS50G(bytes)) throw new Error('Not a patch of the custom MS-50G OS (146 bytes).')
+    const now = decodePatchOS50G(original).maxFx
+    if (now !== OS50G_CHAIN) throw new Error(chainLengthText(now))
+    const n = decodePatchOS50G(bytes).maxFx
+    if (n !== OS50G_CHAIN) throw new Error(`The patch to write has a chain of ${n} slot${n === 1 ? '' : 's'}. On the custom MS-50G OS the editor writes only chains of ${OS50G_CHAIN} for now.`)
+    const w = await pedal.saveOS50G(slot, bytes, original)
+    if (!w.stored) {
+      throw new Error(
+        `The pedal changed the patch it got (bytes ${w.diff.join(', ')}), so it was not saved. ` +
+          (w.restored ? `Patch ${slot + 1} on the pedal is as it was.` : `Putting the original back could not be confirmed: check patch ${slot + 1} on the pedal.`),
+      )
+    }
+    return w
+  }
+
   /** Writes the working copy of the current patch. Resolves true when the read-back matches. */
   const save = async (): Promise<boolean> => {
     if (!pedal) {
@@ -336,8 +365,12 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
       const s = stateRef.current.slots[index]
       if (!s.raw) throw new Error('No bytes were read from the pedal for this patch.')
       const back = pedal.activeProgram
-      const bytes = encodePatch60B(s.raw, toEncodable(s.working))
-      const r = await pedal.save(index, bytes)
+      let r: { readBack: number[]; diff: number[] }
+      if (pedal.variant === 'os50g') {
+        r = await writeOS50G(index, encodeForOS50G(s.raw, s.working))
+      } else {
+        r = await pedal.save(index, encodePatch60B(s.raw, toEncodable(s.working)))
+      }
       if (r.diff.length) throw new Error(`Saved, but reading it back differs at bytes ${r.diff.join(', ')}.`)
       const patch = patchFromDevice(r.readBack)
       act({ type: 'loadSlot', index, patch, raw: r.readBack, mode: 'replace' })
@@ -380,7 +413,8 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
   }
 
   /**
-   * Writes the chosen slots from a backup (C0, 0x28, 0x32, ack, read back each)
+   * Writes the chosen slots from a backup (C0, 0x28, 0x32, ack, read back each;
+   * on the custom MS-50G OS the validated sequence of writeOS50G)
    * and returns to the patch the pedal was on. Stops between slots when
    * `cancelled()` is true. Refused while there are unsaved changes.
    */
@@ -402,7 +436,7 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
           if (cancelled()) break
           onProgress(k, slot)
           try {
-            const r = await pedal.save(slot, backup[slot])
+            const r = pedal.variant === 'os50g' ? await writeOS50G(slot, backup[slot]) : await pedal.save(slot, backup[slot])
             act({ type: 'loadSlot', index: slot, patch: patchFromDevice(r.readBack), raw: r.readBack, mode: 'replace' })
             if (!r.diff.length) clearPending(slot)
             results.push(r.diff.length ? { slot, ok: false, message: `reading it back differs at bytes ${r.diff.join(', ')}` } : { slot, ok: true })
@@ -431,7 +465,7 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
     if (!pedal || !p) return Promise.resolve()
     return enqueue(`Restoring patch ${p.slot + 1}…`, async () => {
       const back = pedal.activeProgram
-      const r = await pedal.save(p.slot, p.raw)
+      const r = pedal.variant === 'os50g' ? await writeOS50G(p.slot, p.raw) : await pedal.save(p.slot, p.raw)
       if (r.diff.length) throw new Error(`Reading patch ${p.slot + 1} back differs at bytes ${r.diff.join(', ')}.`)
       act({ type: 'loadSlot', index: p.slot, patch: patchFromDevice(r.readBack), raw: r.readBack, mode: 'replace' })
       clearPending(p.slot)
@@ -447,3 +481,6 @@ export function usePedalSync(pedal: PedalSession | undefined, state: BankState, 
 
   return { pedalProgram, conflict, resolveConflict, revert, save, busy, error, pending, restorePending, dismissPending, backupBank, restoreBank }
 }
+
+export { chainLengthText, encodeForOS50G, OS50G_CHAIN } from '../model/encodeOS50G'
+

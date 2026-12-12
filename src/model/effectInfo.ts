@@ -1,3 +1,4 @@
+import { ms60bIdOf } from './catalog'
 /**
  * Helper texts for each effect, shown next to the pedal's own (abbreviated)
  * effect name. Keyed by effect id (see `src/protocol/effects60b.generated.ts`).
@@ -848,4 +849,4 @@ export const EFFECT_INFO: Readonly<Record<number, EffectInfo>> = {
   },
 }
 
-export const effectInfo = (id: number): EffectInfo => EFFECT_INFO[id] ?? {}
+export const effectInfo = (id: number): EffectInfo => EFFECT_INFO[ms60bIdOf(id)] ?? {}

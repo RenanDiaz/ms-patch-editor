@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { bankReducer, canRedo, canUndo, isDirty, type BankState } from '../model/bank'
-import { dspShare, getEffect, THRU_ID } from '../model/catalog'
+import { dspShare, getEffect, isOS50G, maxBlocksFor, THRU_ID } from '../model/catalog'
 import { deviceBlockFor, diffPatch, effectName, undoChange, type Change } from '../model/changes'
 import { savedView } from '../model/compare'
 import { effectInfo } from '../model/effectInfo'
@@ -11,8 +11,8 @@ import {
   changeType,
   copyBlock,
   dspTotal,
-  MAX_BLOCKS,
   moveBlock,
+  patchesEqual,
   pasteInsert,
   pasteReplace,
   removeBlock,
@@ -22,8 +22,10 @@ import {
   type Block,
   type Patch,
 } from '../model/patch'
-import { BackupFileError, parseBackupJson, restorePlan, toBackupJson, type BankBackup, type RestoreItem } from '../protocol/backupFile'
+import { BackupFileError, backupMismatch, parseBackupJson, restorePlan, toBackupJson, type BankBackup, type RestoreItem } from '../protocol/backupFile'
 import type { PedalSession } from '../protocol/pedalSession'
+import { decodePatchOS50G } from '../protocol/patchOS50G'
+import { PATCH_LENGTH_OS50G } from '../protocol/variant'
 import { paramInfo } from '../model/paramInfo'
 import { BankRestoreDialog } from './BankRestoreDialog'
 import { PatchTransferDialog } from './PatchTransferDialog'
@@ -44,7 +46,7 @@ import { ParamKnob } from './ParamKnob'
 import { paramDisplay } from './paramDisplay'
 import { paramScale } from './paramControl'
 import { TypePicker } from './TypePicker'
-import { usePedalSync } from './usePedalSync'
+import { chainLengthText, OS50G_CHAIN, usePedalSync } from './usePedalSync'
 import '@fontsource/big-shoulders-display/600'
 import '@fontsource/big-shoulders-display/700'
 import '@fontsource/big-shoulders-display/800'
@@ -72,6 +74,8 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const [state, dispatch] = useReducer(bankReducer, undefined, initial)
+  /** Custom MS-50G OS: Save, copy/swap and restore use the validated sequence (only chains of 6); Live works as on the 60B (S4 test). */
+  const os50g = !!pedal && pedal.variant === 'os50g'
   const [live, setLive] = useState(!!pedal && liveDefault)
   const [prefs, setPrefsState] = useState(readComparePrefs)
   /** Comparison in progress on patch `slot`: which side plays, and whether the timer flips it (spec §12, P5). */
@@ -111,7 +115,13 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const dirty = isDirty(slot)
   const changes = useMemo(() => diffPatch(slot.device, slot.working), [slot.device, slot.working])
   const changeCount = dirty ? Math.max(changes.length, 1) : 0
-  const check = canSave(work)
+  const maxBlocks = maxBlocksFor(state.firmware)
+  /** Custom MS-50G OS: only patches with a chain of 6 on the pedal can be saved (usePedalSync.encodeForOS50G). */
+  const chainOnPedal = pedal && slot.raw?.length === PATCH_LENGTH_OS50G ? decodePatchOS50G(slot.raw).maxFx : null
+  const baseCheck = canSave(work, maxBlocks)
+  const check = baseCheck.ok && chainOnPedal !== null && chainOnPedal !== OS50G_CHAIN ? { ok: false, reason: chainLengthText(chainOnPedal) } : baseCheck
+  /** Slots the pedal marked "DSP full" (146-byte patches, byte 129). Only shown while the chain is the pedal's own. */
+  const dspFullBits = slot.raw?.length === PATCH_LENGTH_OS50G && patchesEqual(patch, slot.device) ? decodePatchOS50G(slot.raw).dspFull : 0
   const total = dspTotal(patch)
   const sel = Math.min(state.selectedBlock, patch.blocks.length - 1)
   const block = patch.blocks[sel]
@@ -200,7 +210,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   }
   const pasteAt = (at: number) => {
     if (!clip) return
-    edit((p) => pasteInsert(p, at, clip.block), Math.min(at, MAX_BLOCKS - 1))
+    edit((p) => pasteInsert(p, at, clip.block, maxBlocks), Math.min(at, maxBlocks - 1))
     setClipBar(false)
   }
 
@@ -252,6 +262,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
     setBankMsg(null)
     try {
       const backup = parseBackupJson(await file.text())
+      const mismatch = pedal?.variant ? backupMismatch(backup, pedal.variant) : null
+      if (mismatch) throw new BackupFileError(mismatch)
       const cap = await sync.backupBank()
       if (!cap) return
       setRestore({ fileName: file.name, backup, items: restorePlan(cap.patches, backup.patches) })
@@ -263,7 +275,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   // ---- keyboard shortcuts ----
   const keys = useRef({
     save: doSave, undo, redo, askRevert, copyAt, pasteOver, pasteAt,
-    sel, len: patch.blocks.length, current: state.current, slots: state.slots.length,
+    sel, len: patch.blocks.length, max: maxBlocks, current: state.current, slots: state.slots.length,
     toggle: (_i: number) => {},
     selectPatch: (_i: number) => {},
     selectBlock: (_i: number) => {},
@@ -271,7 +283,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   useEffect(() => {
     keys.current = {
       save: doSave, undo, redo, askRevert, copyAt, pasteOver, pasteAt,
-      sel, len: patch.blocks.length, current: state.current, slots: state.slots.length,
+      sel, len: patch.blocks.length, max: maxBlocks, current: state.current, slots: state.slots.length,
       toggle: (i) => edit((p) => toggleBlock(p, i), i),
       selectPatch: (i) => dispatch({ type: 'selectPatch', index: i }),
       selectBlock: (i) => dispatch({ type: 'selectBlock', index: i }),
@@ -293,7 +305,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
           if (window.getSelection()?.toString()) return // copying text on the page
           s.copyAt(s.sel)
         } else if (k === 'v' && e.shiftKey) {
-          if (s.sel + 1 < MAX_BLOCKS || s.len < MAX_BLOCKS) s.pasteAt(s.sel + 1)
+          if (s.sel + 1 < s.max || s.len < s.max) s.pasteAt(s.sel + 1)
         } else if (k === 'v') s.pasteOver(s.sel)
         else return
         e.preventDefault()
@@ -303,7 +315,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
       if ((k === 'arrowup' || k === 'arrowdown') && !t?.closest('[role="slider"]')) {
         const next = s.current + (k === 'arrowup' ? -1 : 1)
         if (next >= 0 && next < s.slots) s.selectPatch(next)
-      } else if (k >= '1' && k <= '4' && !e.shiftKey) {
+      } else if (k >= '1' && k <= String(s.max) && k.length === 1 && !e.shiftKey) {
         if (Number(k) <= s.len) s.selectBlock(Number(k) - 1)
       } else if (k === 'b') s.toggle(s.sel)
       else return
@@ -523,6 +535,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                     <small>Choose which patches to write back</small>
                   </button>
                   {!pedal && <p className="menu-note">Needs the pedal connected.</p>}
+                  {os50g && <p className="menu-note">Custom MS-50G OS: copy, swap and restore write only patches with a chain of {OS50G_CHAIN}, the way Save does.</p>}
                 </div>
               </>
             )}
@@ -653,10 +666,10 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                 </select>
               </div>
             </div>
-            <section className="chain" aria-label="Effect chain">
+            <section className="chain" aria-label="Effect chain" style={{ '--blocks': maxBlocks } as CSSProperties}>
               <div className="cable" aria-hidden="true" />
               <div className="io">IN</div>
-              {Array.from({ length: MAX_BLOCKS }, (_, i) => {
+              {Array.from({ length: maxBlocks }, (_, i) => {
                 const b = patch.blocks[i]
                 if (!b) {
                   return (
@@ -692,6 +705,14 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                         <span className="blk-cat">
                           {i + 1} · {e?.category ?? (thru ? 'empty' : '?')}
                         </span>
+                        {(dspFullBits >> i) & 1 ? (
+                          <span
+                            className="dsp-full"
+                            title="The pedal marked this effect as not fitting in the DSP. It probably does not sound (not confirmed by ear yet)."
+                          >
+                            DSP full
+                          </span>
+                        ) : null}
                         {!thru && (
                           <button
                             className="sw"
@@ -805,6 +826,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                 clip={clip}
                 target={sel}
                 blocks={patch.blocks.map((b) => effectName(b.effectId))}
+                max={maxBlocks}
                 onReplace={() => pasteOver(sel)}
                 onInsert={(at) => pasteAt(at)}
                 onHide={() => setClipBar(false)}
@@ -843,14 +865,18 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
 
       <footer className="foot">
         <span><kbd>↑</kbd><kbd>↓</kbd> patch</span>
-        <span><kbd>1</kbd>–<kbd>4</kbd> block</span>
+        <span><kbd>1</kbd>–<kbd>{maxBlocks}</kbd> block</span>
         <span><kbd>B</kbd> bypass</span>
         <span><kbd>{MOD}Z</kbd> undo · <kbd>⇧{MOD}Z</kbd> redo</span>
         <span><kbd>{MOD}S</kbd> save</span>
         <span><kbd>{MOD}C</kbd> / <kbd>{MOD}V</kbd> copy / paste block</span>
         <span className="hint">Knobs and faders: drag or wheel, Shift = fine, double-click = default</span>
         <span className="sp" />
-        <span>{pedal ? `MS-60B · firmware ${state.firmware.toFixed(2)} · USB` : `Demo · fake data · firmware ${state.firmware.toFixed(2)}`}</span>
+        <span>
+          {pedal
+            ? `MS-60B · firmware ${state.firmware.toFixed(2)}${isOS50G(state.firmware) ? ' · custom MS-50G OS' : ''} · USB`
+            : `Demo · ${isOS50G(state.firmware) ? 'real 3.10 bank, read only' : 'fake data'} · firmware ${state.firmware.toFixed(2)}`}
+        </span>
       </footer>
 
       {picker && (
@@ -861,7 +887,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
           dspUsedByOthers={usedByOthers(picker.mode === 'change' ? picker.index : undefined)}
           onClose={() => setPicker(null)}
           onPick={(id) => {
-            if (picker.mode === 'add') edit((p) => addBlock(p, id), patch.blocks.length)
+            if (picker.mode === 'add') edit((p) => addBlock(p, id, undefined, maxBlocks), patch.blocks.length)
             else edit((p) => changeType(p, picker.index, id), picker.index)
             setPicker(null)
           }}

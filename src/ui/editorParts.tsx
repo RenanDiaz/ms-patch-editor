@@ -139,16 +139,19 @@ export function ClipboardBar(props: {
   clip: { block: Block; from: string }
   target: number
   blocks: string[]
+  /** Effect slots per patch (4, or 6 on the custom MS-50G OS). */
+  max?: number
   onReplace: () => void
   onInsert: (at: number) => void
   onHide: () => void
 }) {
   const { clip, target, blocks } = props
+  const max = props.max ?? MAX_BLOCKS
   const name = effectName(clip.block.effectId)
   const n = target + 1
   const loneThru = blocks.length === 1 && blocks[0] === 'THRU'
-  const full = blocks.length >= MAX_BLOCKS
-  const drops = full && !loneThru ? ` (removes ${blocks[MAX_BLOCKS - 1]})` : ''
+  const full = blocks.length >= max
+  const drops = full && !loneThru ? ` (removes ${blocks[max - 1]})` : ''
   return (
     <div className="clipboard" role="region" aria-label="Clipboard">
       <span>
@@ -165,7 +168,7 @@ export function ClipboardBar(props: {
               Insert before {n}
               {drops}
             </button>
-            {!(full && target === MAX_BLOCKS - 1) && (
+            {!(full && target === max - 1) && (
               <button onClick={() => props.onInsert(target + 1)} title="⇧⌘V / Shift+Ctrl+V">
                 Insert after {n}
                 {drops}

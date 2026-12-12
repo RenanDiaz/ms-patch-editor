@@ -1,3 +1,4 @@
+import { ms60bIdOf } from './catalog'
 /**
  * Helper text for each effect parameter: what it controls and, when the
  * source says so, which way it goes ("higher = more compression").
@@ -1275,4 +1276,4 @@ export const PARAM_INFO: Readonly<Record<number, Readonly<Record<number, ParamIn
   },
 }
 
-export const paramInfo = (effectId: number, index: number): ParamInfo | undefined => PARAM_INFO[effectId]?.[index]
+export const paramInfo = (effectId: number, index: number): ParamInfo | undefined => PARAM_INFO[ms60bIdOf(effectId)]?.[index]

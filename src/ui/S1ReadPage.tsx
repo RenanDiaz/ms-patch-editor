@@ -5,6 +5,7 @@ import { compareWithG200kg, readG200kgBankZip, type SlotComparison } from '../pr
 import { describeEffect } from '../protocol/describe'
 import { decodePatch60B } from '../protocol/patch60b'
 import { scanBank, type BankCapture } from '../protocol/scanBank'
+import { requireFactoryFirmware } from '../protocol/variant'
 import type { MidiTransport } from '../transport/MidiTransport'
 import { toHex } from '../transport/readOnlyGuard'
 import { connectWebMidi } from '../transport/webMidi'
@@ -48,6 +49,7 @@ export function S1ReadPage() {
     setComparison(null)
     try {
       const cap = await scanBank(t, { onProgress: (slot) => setStatus({ kind: 'scanning', ports, slot }) })
+      requireFactoryFirmware(cap, 'The S1 read page')
       setCapture(cap)
       // Dev-only hook so the capture can be pulled from devtools for fixtures.
       if (import.meta.env.DEV) (window as unknown as { __s1Capture?: BankCapture }).__s1Capture = cap

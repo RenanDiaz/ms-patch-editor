@@ -15,6 +15,7 @@ import {
   type S3Context,
 } from '../protocol/s3'
 import { scanBank, type BankCapture, type LogEntry } from '../protocol/scanBank'
+import { requireFactoryFirmware } from '../protocol/variant'
 import type { MidiTransport } from '../transport/MidiTransport'
 import type { WriteApproval } from '../transport/approvedWrites'
 import { toHex } from '../transport/readOnlyGuard'
@@ -119,6 +120,7 @@ export function S3WritePage() {
     run('Backing up 50 patches…', async () => {
       const cap = await scanBank(transportRef.current!)
       cap.log.forEach((l) => logRef.current.push(l))
+      requireFactoryFirmware(cap, 'The S3 write page')
       setBackup(cap)
       setDownloaded(false)
       // Prefer the slot named "Empty", else the first THRU-only patch.
