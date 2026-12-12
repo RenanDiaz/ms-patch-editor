@@ -16,6 +16,8 @@ interface Props {
   /** Slots with unsaved changes. */
   dirty: readonly boolean[]
   firmware: number
+  /** Puts patch `to` in "Compare with", to hear it against the open patch (P6). */
+  onListen: (to: number) => void
   onClose: () => void
 }
 
@@ -43,7 +45,7 @@ function BlockValues({ block, firmware }: { block: Block | null; firmware: numbe
  * an A/B pair like 33 and 34, to check that only the drive changes). Read only:
  * nothing is sent to the pedal.
  */
-export function PatchCompareDialog({ from, patches, dirty, firmware, onClose }: Props) {
+export function PatchCompareDialog({ from, patches, dirty, firmware, onListen, onClose }: Props) {
   const [to, setTo] = useState(() => (from + 1) % patches.length)
   const [onlyDiff, setOnlyDiff] = useState(false)
   const selectId = useId()
@@ -153,8 +155,14 @@ export function PatchCompareDialog({ from, patches, dirty, firmware, onClose }: 
           })}
         </table>
       </div>
-      <p className="muted">Read only: nothing is sent to the pedal. Blocks are compared by position in the chain.</p>
+      <p className="muted">
+        This view sends nothing to the pedal. Blocks are compared by position in the chain. To hear the difference, use{' '}
+        <strong>Compare with {pad2(to + 1)}</strong>: the Compare button then switches between the two (Toggle, Hold or Auto).
+      </p>
       <div className="row">
+        <button onClick={() => onListen(to)} disabled={cmp.differences === 0}>
+          Compare with {pad2(to + 1)}
+        </button>
         <button className="primary" onClick={onClose}>
           Close
         </button>

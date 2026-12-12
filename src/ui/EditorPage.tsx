@@ -80,8 +80,13 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
   const os50g = !!pedal && pedal.variant === 'os50g'
   const [live, setLive] = useState(!!pedal && liveDefault)
   const [prefs, setPrefsState] = useState(readComparePrefs)
-  /** Comparison in progress on patch `slot`: which side plays, and whether the timer flips it (spec §12, P5). */
-  const [cmp, setCmp] = useState<{ slot: number; side: 'saved' | 'work'; auto: boolean } | null>(null)
+  /**
+   * Comparison in progress on patch `slot`: which side plays, and whether the timer flips it (spec §12, P5).
+   * `with`: the other side, null = the saved version, a number = another patch of the bank (P6).
+   */
+  const [cmp, setCmp] = useState<{ slot: number; with: number | null; side: 'saved' | 'work'; auto: boolean } | null>(null)
+  /** What Compare puts against the open patch: null = its saved version, or another patch (P6). */
+  const [cmpWith, setCmpWith] = useState<number | null>(null)
   const [picker, setPicker] = useState<Picker>(null)
   const [clip, setClip] = useState<{ block: Block; from: string } | null>(null)
   const [clipBar, setClipBar] = useState(false)
@@ -108,9 +113,11 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
 
   const slot = state.slots[state.current]
   const work = slot.working
-  // ---- compare: the saved version, heard and shown for a moment; the working copy is not touched ----
-  const saved = savedView(work, slot.device, prefs.scope, Math.min(state.selectedBlock, work.blocks.length - 1))
-  const cmpHere = cmp && cmp.slot === state.current && saved ? cmp : null
+  // ---- compare: the saved version, or another patch (P6), heard and shown for a moment; the working copy is not touched ----
+  const target = cmpWith !== null && cmpWith !== state.current && cmpWith < state.slots.length ? cmpWith : null
+  const targetName = target === null ? '' : `${pad2(target + 1)} ${state.slots[target].working.name}`
+  const saved = savedView(work, target === null ? slot.device : state.slots[target].working, prefs.scope, Math.min(state.selectedBlock, work.blocks.length - 1))
+  const cmpHere = cmp && cmp.slot === state.current && cmp.with === target && saved ? cmp : null
   const comparing = cmpHere?.side === 'saved'
   /** What the chain and the panel show: the working copy, or the saved version while comparing. */
   const patch = comparing && saved ? saved : work
@@ -187,13 +194,27 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
     if (p.mode && p.mode !== prefs.mode) setCmp(null)
   }
   const compareOff = () => setCmp(null)
-  const compareOn = (auto = false) => saved && !busy && setCmp({ slot: state.current, side: 'saved', auto })
+  const compareOn = (auto = false) => saved && !busy && setCmp({ slot: state.current, with: target, side: 'saved', auto })
   const scopeName = prefs.scope === 'patch' ? 'patch' : 'effect'
-  const compareBlocked = !dirty
-    ? 'Nothing to compare: this patch has no unsaved changes.'
-    : !saved
-      ? 'Nothing to compare: this effect has no saved version that differs. Choose Patch to compare everything.'
-      : null
+  /** The other side, in words: "the saved patch", "34 NanchoGrit", "the Ba Squeak of 34 NanchoGrit". */
+  const otherWhat =
+    target === null
+      ? `the saved ${scopeName}`
+      : prefs.scope === 'patch'
+        ? targetName
+        : `the ${effectName(work.blocks[Math.min(state.selectedBlock, work.blocks.length - 1)].effectId)} of ${targetName}`
+  const compareBlocked =
+    target !== null
+      ? !saved
+        ? prefs.scope === 'patch'
+          ? `Nothing to compare: ${targetName} has the same effects and settings as this patch.`
+          : `Nothing to compare: ${targetName} has no ${effectName(work.blocks[Math.min(state.selectedBlock, work.blocks.length - 1)].effectId)} with other settings. Choose Patch to compare everything.`
+        : null
+      : !dirty
+        ? 'Nothing to compare: this patch has no unsaved changes.'
+        : !saved
+          ? 'Nothing to compare: this effect has no saved version that differs. Choose Patch to compare everything.'
+          : null
 
   // ---- edits (paused while the saved version is on screen: it is not the copy being edited) ----
   const edit = (fn: (p: Patch) => Patch, selectBlock?: number, merge?: string) =>
@@ -349,12 +370,20 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
 
   // ---- status line (fixed height: messages never push the layout) ----
   const compareStatus = () => {
-    const what = prefs.scope === 'patch' ? 'saved patch' : `saved settings of effect ${sel + 1}`
+    const what =
+      target === null
+        ? prefs.scope === 'patch'
+          ? 'the saved patch'
+          : `the saved settings of effect ${sel + 1}`
+        : prefs.scope === 'patch'
+          ? targetName
+          : `the settings of effect ${sel + 1} from ${targetName}`
     const every = cmpHere?.auto ? ` (auto, every ${prefs.seconds} s)` : ''
-    if (!comparing) return `Comparing${every}: your changes.`
-    const where = pedal && live ? `the pedal plays the ${what}` : `showing the ${what}`
+    if (!comparing) return target === null || dirty ? `Comparing${every}: your changes.` : `Comparing${every}: this patch, ${num}.`
+    const where = pedal && live ? `the pedal plays ${what}` : `showing ${what}`
     const sound = pedal && !live ? ' Live is off, so the sound of the pedal does not change.' : ''
-    return `Comparing${every}: ${where}. Your ${plural(changeCount, 'change')} ${changeCount === 1 ? 'is' : 'are'} kept; editing is paused.${sound}`
+    const kept = dirty ? ` Your ${plural(changeCount, 'change')} ${changeCount === 1 ? 'is' : 'are'} kept;` : ''
+    return `Comparing${every}: ${where}.${kept}${kept ? ' editing' : ' Editing'} is paused.${sound}`
   }
   const pedalAt = sync.pedalProgram
   const status: { kind: 'bad' | 'busy' | 'info' | 'ok' | 'quiet'; text: string; dismiss?: () => void } = sync.error
@@ -389,7 +418,8 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
             {num}
           </div>
           <div className="now-text">
-            <PatchName key={state.current} name={patch.name} onRename={(n) => edit((p) => rename(p, n))} />
+            {/* Comparing with another patch keeps this patch's name here: the number and the name must match (P6). */}
+            <PatchName key={state.current} name={comparing && target !== null ? work.name : patch.name} onRename={(n) => edit((p) => rename(p, n))} />
             <div className={`now-sub ${pedal && !sameAsPedal && pedalAt !== null ? 'elsewhere' : ''}`}>
               {!pedal ? (
                 'Demo · no pedal connected'
@@ -613,8 +643,27 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
         <main className="main">
           <div className={`work ${comparing ? 'comparing' : ''}`}>
             <div className="compare-row">
-              <div className={`compare ${cmpHere ? 'on' : ''}`} role="group" aria-label="Compare with the saved version">
-                <span className="compare-lbl">Compare with saved</span>
+              <div className={`compare ${cmpHere ? 'on' : ''}`} role="group" aria-label="Compare">
+                <label className="compare-lbl" htmlFor="compare-with">
+                  Compare with
+                </label>
+                <select
+                  id="compare-with"
+                  value={target ?? 'saved'}
+                  title="The saved version of this patch, or another patch of the bank (heard on the pedal with Live on; nothing is saved)"
+                  onChange={(e) => setCmpWith(e.target.value === 'saved' ? null : Number(e.target.value))}
+                >
+                  <option value="saved">Saved version</option>
+                  <optgroup label="Another patch">
+                    {state.slots.map((s, i) =>
+                      i === state.current ? null : (
+                        <option key={i} value={i}>
+                          {pad2(i + 1)} {s.working.name}
+                        </option>
+                      ),
+                    )}
+                  </optgroup>
+                </select>
                 <button
                   className={`compare-btn ${comparing ? 'saved' : ''}`}
                   aria-pressed={!!cmpHere}
@@ -622,10 +671,10 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                   title={
                     compareBlocked ??
                     (prefs.mode === 'hold'
-                      ? `Hold to hear the saved ${scopeName}; release to go back to your changes. Nothing is lost.`
+                      ? `Hold to hear ${otherWhat}; release to go back to this patch. Nothing is lost.`
                       : prefs.mode === 'auto'
-                        ? `Switch between the saved ${scopeName} and your changes every ${prefs.seconds} s${pedal && live ? ', on the pedal, so you can keep playing' : ''}. Click again to stop. Nothing is saved.`
-                        : `Hear the saved ${scopeName}; click again to go back to your changes. Nothing is lost.`)
+                        ? `Switch between ${otherWhat} and this patch every ${prefs.seconds} s${pedal && live ? ', on the pedal, so you can keep playing' : ''}. Click again to stop. Nothing is saved.`
+                        : `Hear ${otherWhat}; click again to go back to this patch. Nothing is lost.`)
                   }
                   onClick={() => {
                     if (prefs.mode === 'hold') return
@@ -643,7 +692,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                   onKeyDown={(e) => prefs.mode === 'hold' && !e.repeat && (e.key === ' ' || e.key === 'Enter') && compareOn()}
                   onKeyUp={(e) => prefs.mode === 'hold' && (e.key === ' ' || e.key === 'Enter') && compareOff()}
                 >
-                  {comparing ? 'Saved' : 'Compare'}
+                  {comparing ? (target === null ? 'Saved' : pad2(target + 1)) : 'Compare'}
                 </button>
                 <div className="seg" role="radiogroup" aria-label="Compare scope">
                   {(['patch', 'block'] as const).map((sc) => (
@@ -660,7 +709,7 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
                 </div>
                 <select
                   aria-label="Compare mode"
-                  title="Toggle: click on, click off. Hold: saved while pressed. Auto: switches by itself every N seconds until you stop it."
+                  title="Toggle: click on, click off. Hold: the other side while pressed. Auto: switches by itself every N seconds until you stop it."
                   value={prefs.mode === 'auto' ? `auto:${prefs.seconds}` : prefs.mode}
                   onChange={(e) => {
                     const [mode, sec] = e.target.value.split(':')
@@ -963,6 +1012,10 @@ export function EditorPage({ initial, pedal, liveDefault = true }: Props) {
           patches={state.slots.map((s) => s.working)}
           dirty={state.slots.map(isDirty)}
           firmware={state.firmware}
+          onListen={(to) => {
+            setCmpWith(to)
+            setOtherCompare(false)
+          }}
           onClose={() => setOtherCompare(false)}
         />
       )}
